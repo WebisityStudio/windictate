@@ -57,6 +57,7 @@ public sealed record InsertResult(
 public enum SendResult
 {
     Sent,
+    TargetChanged, // the original editor lost focus just before delivery
     KeysHeld, // a modifier key is physically down: nothing was sent
     Partial,  // only part of the input was accepted
     Failed    // Windows did not accept the input (for example a secure desktop is active)
@@ -153,7 +154,7 @@ public interface ITextTarget
     SendResult SendPaste();
 
     /// <summary>Types the text as Unicode keystrokes, unless a modifier key is held.</summary>
-    SendResult TypeText(string text);
+    SendResult TypeText(string text, InsertionTarget target);
 }
 
 public sealed record InsertOptions(bool TypeMode, int ClipboardRestoreDelayMs)
@@ -397,8 +398,10 @@ public sealed class TextInserter
         if (!target.Matches(_target.CurrentTarget()))
             return await KeepForRecoveryAsync(text, protect, RecoveryReason.TargetChanged, await BeforeAsync(protect)).ConfigureAwait(false);
 
-        switch (_target.TypeText(text))
+        switch (_target.TypeText(text, target))
         {
+            case SendResult.TargetChanged:
+                return await KeepForRecoveryAsync(text, protect, RecoveryReason.TargetChanged, await BeforeAsync(protect)).ConfigureAwait(false);
             case SendResult.KeysHeld:
                 return new InsertResult(InsertOutcome.KeysHeld);
             case SendResult.Failed:

@@ -10,7 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>WinDictate</AssemblyName>
     <RootNamespace>WinDictate</RootNamespace>
-    <Version>0.3.0</Version>
+    <Version>0.3.1</Version>
     <Product>WinDictate Restricted Pilot</Product>
     <Description>Local push-to-talk dictation for Windows (restricted pilot build: local Parakeet TDT speech recognition only)</Description>
     <Authors>Konrad Major</Authors>

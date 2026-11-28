@@ -316,6 +316,7 @@
                     <HeaderedContentControl Style="{StaticResource FirstRow}" Header="Shortcut keys" Tag="The keys you hold together">
                         <ComboBox x:Name="HotkeyBox" Width="150" AutomationProperties.Name="Shortcut keys">
                             <ComboBoxItem Content="Ctrl+Alt"/>
+                            <ComboBoxItem Content="Right Ctrl"/>
                             <ComboBoxItem Content="Ctrl+Shift"/>
                             <ComboBoxItem Content="Ctrl+Win"/>
                             <ComboBoxItem Content="Alt+Shift"/>

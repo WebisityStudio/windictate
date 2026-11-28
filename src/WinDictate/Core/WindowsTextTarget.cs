@@ -36,9 +36,12 @@ internal sealed class WindowsTextTarget : ITextTarget
         return partial ? SendResult.Partial : SendResult.Failed;
     }
 
-    public SendResult TypeText(string text)
+    public SendResult TypeText(string text, InsertionTarget target)
     {
         if (NativeMethods.AnyModifierHeld()) return SendResult.KeysHeld;
+        if (NativeMethods.IsModernNotepadEditor(target))
+            return NativeMethods.InsertInNotepad(text, target);
+        if (!target.Matches(CurrentTarget())) return SendResult.TargetChanged;
         var delivery = NativeMethods.SendUnicodeText(text);
         if (delivery == NativeMethods.InputDelivery.All) return SendResult.Sent;
         int error = Marshal.GetLastWin32Error();

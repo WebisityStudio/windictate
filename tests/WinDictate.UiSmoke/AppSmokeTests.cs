@@ -397,7 +397,7 @@ public class AppSmokeTests
             Keyboard.Focus(box);
             Ui.Pump(200);
 
-            Assert.Equal(SendResult.Sent, target.TypeText(typed));
+            Assert.Equal(SendResult.Sent, target.TypeText(typed, target.CurrentTarget()));
             Ui.Pump(700);
             Assert.Equal(typed, box.Text);
 

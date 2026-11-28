@@ -111,7 +111,7 @@ public sealed class HotkeyMonitor
                 "shift" => new[] { 0xA0, 0xA1 },
                 "win" or "windows" => new[] { 0x5B, 0x5C },
                 "lctrl" => new[] { 0xA2 },
-                "rctrl" => new[] { 0xA3 },
+                "rctrl" or "right ctrl" => new[] { 0xA3 },
                 "lalt" => new[] { 0xA4 },
                 "ralt" or "altgr" => new[] { 0xA5 },
                 "lshift" => new[] { 0xA0 },

@@ -6,6 +6,8 @@ Restricted pilot build using **NVIDIA {{MODEL_DISPLAY_NAME}}** on **Microsoft ON
 
 ### Changed in this Parakeet build
 
+- Fixed extra spaces and repeated letters when WinDictate inserts text directly into Windows 11 Notepad, including when the clipboard contains formatted content. WinDictate checks the original editor again immediately before inserting.
+- Added **Right Ctrl** under **Settings → Advanced → Shortcut keys** for users whose editor opens menu shortcuts on **Ctrl+Alt**. A fresh installation uses **Ctrl+Alt** and the **Glass Pill** indicator.
 - **Speech engine and model**: replaced `whisper.cpp` (`Whisper.net`) + Whisper `small.en` with **Microsoft ONNX Runtime 1.32.0** (MIT) + **NVIDIA Parakeet TDT 0.6B v2** (INT8 ONNX, CC-BY-4.0 weights, MIT `onnx-asr` conversion/preprocessor) for higher English accuracy, stronger punctuation and faster CPU latency on short dictations (no 30-second padding).
 - **Multi-file model verification**: all {{MODEL_FILE_COUNT}} pinned files (`nemo128.onnx`, `encoder-model.int8.onnx`, `decoder_joint-model.int8.onnx`, `vocab.txt`) have their size and SHA-256 checked at build time and at every start.
 - **Audio trimming & laptop CPU tuning**: leading and trailing silence are trimmed before recognition (preserving 200 ms padding), long recordings split cleanly at quiet pauses, and default CPU threads are capped to 2–6 for hybrid corporate laptops.

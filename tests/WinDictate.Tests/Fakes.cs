@@ -337,8 +337,9 @@ internal sealed class FakeTextTarget : ITextTarget
         }
     }
 
-    public SendResult TypeText(string text)
+    public SendResult TypeText(string text, InsertionTarget target)
     {
+        if (!target.Matches(CurrentTarget())) return SendResult.TargetChanged;
         if (KeysHeld()) return SendResult.KeysHeld;
         lock (_lock)
         {

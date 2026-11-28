@@ -287,6 +287,42 @@ internal static class NativeMethods
         _ => (InputDelivery.All, Array.Empty<ushort>())
     };
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int capacity);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint message, nuint wParam,
+        string text, uint flags, uint timeoutMs, out nuint result);
+
+    internal static bool IsModernNotepadEditor(InsertionTarget target) =>
+        HasClass(target.Focus, "RichEditD2DPT") && HasClass(target.Window, "Notepad");
+
+    private static bool HasClass(IntPtr hwnd, string expected)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        var name = new StringBuilder(64);
+        return GetClassNameW(hwnd, name, name.Capacity) > 0 && name.ToString() == expected;
+    }
+
+    // Notepad can translate a burst of VK_PACKET inputs into repeats of the last character.
+    // Address its original editor directly. EM_REPLACESEL is undoable and uses no clipboard.
+    internal static SendResult InsertInNotepad(string text, InsertionTarget target)
+    {
+        const uint EM_REPLACESEL = 0x00C2;
+        const uint SMTO_ABORTIFHUNG = 0x0002, SMTO_ERRORONEXIT = 0x0020;
+        const int GWL_STYLE = -16, ES_READONLY = 0x0800;
+        if (text.Contains('\0') || (GetWindowLongPtrW(target.Focus, GWL_STYLE).ToInt64() & ES_READONLY) != 0)
+            return SendResult.Failed;
+        if (AnyModifierHeld()) return SendResult.KeysHeld;
+        if (CurrentInsertionTarget() != target) return SendResult.TargetChanged;
+        if (text.Length == 0) return SendResult.Sent;
+        var sent = SendMessageTimeoutW(target.Focus, EM_REPLACESEL, 1, text.ReplaceLineEndings("\r"),
+            SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 1500, out _);
+        if (sent != IntPtr.Zero) return SendResult.Sent;
+        // On timeout the receiver may still finish. Keep the transcript for recovery and never replay it.
+        return Marshal.GetLastWin32Error() == 5 ? SendResult.Failed : SendResult.Partial;
+    }
+
     /// <summary>Types text as Unicode key events and says how much of it Windows accepted.
     /// Stops at the first rejected batch rather than typing a garbled remainder.</summary>
     public static InputDelivery SendUnicodeText(string text)

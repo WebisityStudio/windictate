@@ -40,6 +40,20 @@ public class HotkeyMonitorTests
     // still reports the event's own key in its previous state. The physical
     // state only changes after the callback returns.
 
+    [Fact]
+    public void RightCtrlPreset_OnlyRecordsWithTheRightControlKey()
+    {
+        _monitor.Reconfigure("Right Ctrl");
+        Press(LCtrl);
+        Release(LCtrl);
+        PressAltGr();
+        ReleaseAltGr();
+        Assert.Empty(_events);
+        Press(RCtrl);
+        Release(RCtrl);
+        Assert.Equal(new[] { "start", "end" }, _events);
+    }
+
     private void Press(int vk)
     {
         _monitor.OnKeyEvent(vk, true);

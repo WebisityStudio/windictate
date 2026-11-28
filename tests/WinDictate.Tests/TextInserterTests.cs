@@ -35,6 +35,17 @@ public sealed class TextInserterTests
     }
 
     [Fact]
+    public async Task FocusChangesJustBeforeTyping_KeepsThePhraseForRecovery()
+    {
+        var checks = 0;
+        _target.Current = () => ++checks == 1 ? Here : new InsertionTarget(Here.Window, new IntPtr(9));
+        var result = await _inserter.InsertAsync("a complete sentence", Type, Here);
+        Assert.Equal(RecoveryReason.TargetChanged, result.Reason);
+        Assert.Equal("a complete sentence", _target.Clipboard);
+        Assert.Empty(_target.Delivered);
+    }
+
+    [Fact]
     public async Task InTheHalfMinuteAfterTheNotice_LaterDictationsAreTyped_AndTheWaitingTextStays()
     {
         await UndeliveredAsync("waiting ");
