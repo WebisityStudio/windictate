@@ -20,7 +20,7 @@ How to rebuild WinDictate Restricted Pilot {{VERSION}} from `{{SOURCE_ZIP}}` (co
 
    On macOS or Linux: `pilot/build-release.sh --out ~/Releases/WinDictate`.
 
-   Optional: `-Model <path to ggml-small.en.bin>` to use a copy you already have, and `-DenyFile <file>` with private terms (one per line) that must not appear in the package. Do not commit that file.
+   Optional: `-Model <folder containing the 4 pinned ONNX/vocab files>` to use a copy you already have, and `-DenyFile <file>` with private terms (one per line) that must not appear in the package. Do not commit that file.
 3. The tool prints each step and stops at the first failure. On success it writes `{{PACKAGE_NAME}}\`, `{{ZIP_NAME}}` and `{{ZIP_NAME}}.sha256` to the output folder.
 
 ## What the release tool does

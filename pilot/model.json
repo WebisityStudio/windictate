@@ -1,17 +1,50 @@
 {
-  "name": "small.en",
-  "description": "OpenAI Whisper small (English-only), converted to the whisper.cpp GGML format by the whisper.cpp project",
-  "fileName": "ggml-small.en.bin",
-  "sizeBytes": 487614201,
-  "sha256": "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d",
+  "name": "parakeet-tdt-0.6b-v2",
+  "displayName": "Parakeet TDT 0.6B v2 (INT8 ONNX)",
+  "description": "NVIDIA Parakeet TDT 0.6B v2 (English-only FastConformer + Token-and-Duration Transducer), exported and INT8-quantised to ONNX for Microsoft ONNX Runtime",
+  "fileName": "encoder-model.int8.onnx",
+  "sizeBytes": 661331448,
+  "sha256": "3e0581fda6ab843888b51e56d7ee78b6d5bc3237ec113af1f732d1d5286aa155",
+  "files": [
+    {
+      "fileName": "nemo128.onnx",
+      "sizeBytes": 139764,
+      "sha256": "a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f",
+      "role": "128-bin log-mel audio preprocessor (NeMo / onnx-asr)",
+      "url": "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx/resolve/0bbb45a3365852604aef28b538a8f066f4ccaa85/nemo128.onnx"
+    },
+    {
+      "fileName": "encoder-model.int8.onnx",
+      "sizeBytes": 652184014,
+      "sha256": "3e0581fda6ab843888b51e56d7ee78b6d5bc3237ec113af1f732d1d5286aa155",
+      "role": "FastConformer audio encoder (INT8 ONNX)",
+      "url": "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx/resolve/0bbb45a3365852604aef28b538a8f066f4ccaa85/encoder-model.int8.onnx"
+    },
+    {
+      "fileName": "decoder_joint-model.int8.onnx",
+      "sizeBytes": 8998286,
+      "sha256": "a449f49acd68979d418651dd2dcb737cc0f1bf0225e009e29ee326354edbf7d3",
+      "role": "Token-and-Duration Transducer prediction and joint network (INT8 ONNX)",
+      "url": "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx/resolve/0bbb45a3365852604aef28b538a8f066f4ccaa85/decoder_joint-model.int8.onnx"
+    },
+    {
+      "fileName": "vocab.txt",
+      "sizeBytes": 9384,
+      "sha256": "ec182b70dd42113aff6c5372c75cac58c952443eb22322f57bbd7f53977d497d",
+      "role": "SentencePiece token vocabulary (1,025 entries including blank)",
+      "url": "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx/resolve/0bbb45a3365852604aef28b538a8f066f4ccaa85/vocab.txt"
+    }
+  ],
   "source": {
-    "repository": "https://huggingface.co/ggerganov/whisper.cpp",
-    "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
-    "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.en.bin"
+    "upstreamRepository": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2",
+    "upstreamRevision": "c00e38779b028d48624b08ab3d9909952db43901",
+    "repository": "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx",
+    "revision": "0bbb45a3365852604aef28b538a8f066f4ccaa85",
+    "url": "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx/tree/0bbb45a3365852604aef28b538a8f066f4ccaa85"
   },
   "licence": {
-    "spdx": "MIT",
-    "weights": "OpenAI Whisper model weights, released under the MIT License (https://github.com/openai/whisper)",
-    "conversion": "GGML conversion published by the whisper.cpp project under the MIT License (https://github.com/ggml-org/whisper.cpp)"
+    "spdx": "CC-BY-4.0",
+    "weights": "NVIDIA Parakeet TDT 0.6B v2 model weights, released by NVIDIA under Creative Commons Attribution 4.0 International (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)",
+    "conversion": "ONNX export, INT8 quantisation and nemo128.onnx preprocessor published by onnx-asr (Ilya Stupakov) under the MIT License (https://github.com/istupakov/onnx-asr); model weights remain CC-BY-4.0 with changes noted (exported and INT8-quantised to ONNX)"
   }
 }

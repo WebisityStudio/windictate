@@ -49,11 +49,11 @@ The previous clipboard content is held in memory only for the moment of the past
 
 ## Settings
 
-`settings.json` holds the shortcut, quick-tap threshold, insertion method, indicator style, trailing-space choice, microphone name and index, custom words, recording limit, sensitivity values, and the version of the pilot notice acknowledged. **Custom words** are entered by the user and passed to the speech engine as a hint; ask pilot users not to enter client names there. Settings from other builds of WinDictate (for example a cleanup endpoint or API key) are ignored and removed on the next save.
+`settings.json` holds the shortcut, quick-tap threshold, insertion method, indicator style, trailing-space choice, microphone name and index, custom words, recording limit, sensitivity values, and the version of the pilot notice acknowledged. **Custom words** are entered by the user to fix capitalisation of acronyms or apply `heard=written` replacements deterministically after recognition; ask pilot users not to enter client names there. Settings from other builds of WinDictate (for example a cleanup endpoint or API key) are ignored and removed on the next save.
 
 ## Model storage
 
-`<program folder>\models\{{MODEL_FILE}}`, {{MODEL_SIZE}} bytes, SHA-256 `{{MODEL_SHA256}}`. Read-only, checked at every start, never downloaded or replaced by the program, never trained or updated with user data.
+`<program folder>\models\` ({{MODEL_FILE_COUNT}} pinned files, {{MODEL_SIZE}} bytes total; encoder `{{MODEL_FILE}}` SHA-256 `{{MODEL_SHA256}}`; full list in `04-Compliance/MODEL-SOURCE-LICENCE-AND-HASH.md`). Read-only, checked at every start, never downloaded or replaced by the program, never trained or updated with user data.
 
 ## Logs
 

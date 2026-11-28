@@ -50,7 +50,7 @@ public partial class AboutWindow : Window
 
     internal static string DescribeModel(ModelCheck? state)
     {
-        string file = $"{PilotModel.FileName} (SHA-256 {PilotModel.ShortHash}…)";
+        string file = $"{PilotModel.DisplayName} ({PilotModel.Files.Count} files, encoder SHA-256 {PilotModel.ShortHash}…)";
         return state switch
         {
             ModelCheck.Ok => file + ", checksum verified",

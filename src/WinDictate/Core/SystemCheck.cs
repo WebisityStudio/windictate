@@ -5,17 +5,16 @@ namespace WinDictate.Core;
 
 /// <summary>
 /// Checks, before anything is loaded, that this PC can run the speech engine:
-/// the processor must support AVX, AVX2 and FMA (whisper.cpp's CPU build
-/// would otherwise crash with an illegal instruction rather than fail cleanly),
-/// and the Microsoft Visual C++ 2015-2022 x64 runtime must be installed (the
-/// speech engine's native libraries load it). Each problem gets a plain message.
+/// the processor must support AVX, AVX2 and FMA (fast CPU inference for
+/// Microsoft ONNX Runtime), and the Microsoft Visual C++ 2015-2022 x64 runtime
+/// must be installed (onnxruntime.dll imports it). Each problem gets a plain message.
 /// </summary>
 public static class SystemCheck
 {
-    /// <summary>The Visual C++ runtime libraries the speech engine's native DLLs import.</summary>
+    /// <summary>The Visual C++ runtime libraries onnxruntime.dll imports.</summary>
     public static readonly IReadOnlyList<string> RequiredRuntimeLibraries = new[]
     {
-        "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "vcomp140.dll"
+        "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"
     };
 
     /// <summary>True when the processor has the instructions the speech engine is built for.</summary>

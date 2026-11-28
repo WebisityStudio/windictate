@@ -1,6 +1,5 @@
+using System.Globalization;
 using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -13,7 +12,7 @@ namespace ReleaseKit;
 /// </summary>
 public static class Package
 {
-    public static void Assemble(ReleaseContext ctx, string publish, string model, string sourceZip)
+    public static void Assemble(ReleaseContext ctx, string publish, string modelDir, string sourceZip)
     {
         string top = ctx.SubmissionDir;
         string runtime = Path.Combine(top, "01-Runtime", "win-x64");
@@ -24,10 +23,13 @@ public static class Package
         string release = Path.Combine(top, "05-Release");
         foreach (string dir in new[] { runtime, source, docs, licences, release }) Directory.CreateDirectory(dir);
 
-        ctx.Say("Assembling 01-Runtime: the published program, the verified model and the install scripts");
+        ctx.Say("Assembling 01-Runtime: the published program, the verified model files and the install scripts");
         CopyTree(publish, runtime);
-        Directory.CreateDirectory(Path.Combine(runtime, "models"));
-        File.Copy(model, Path.Combine(runtime, "models", ctx.Model.FileName));
+        string modelsTarget = Path.Combine(runtime, "models");
+        Directory.CreateDirectory(modelsTarget);
+        foreach (ModelFileRecord item in ctx.Model.Files)
+            File.Copy(Path.Combine(modelDir, item.FileName), Path.Combine(modelsTarget, item.FileName));
+
         string scripts = Path.Combine(ctx.Root, "pilot", "scripts");
         foreach (string script in Directory.GetFiles(scripts, "*.ps1"))
             File.Copy(script, Path.Combine(top, "01-Runtime", Path.GetFileName(script)));
@@ -38,7 +40,7 @@ public static class Package
             $"Repository: {ctx.RepositoryUrl}\n" +
             $"Commit: {ctx.Commit}\n" +
             $"Commit date: {ctx.CommitDate.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC\n" +
-            $"Branch: restricted-pilot-build\n" +
+            $"Branch: {ctx.BranchName}\n" +
             $"Version: {ctx.Version}\n" +
             $"Source archive: {ctx.SourceZipName} (git archive of the commit: tracked files only, no .git history)\n" +
             (ctx.Dirty ? "WARNING: built from a working tree with uncommitted changes. Not a release.\n" : ""));
@@ -63,12 +65,20 @@ public static class Package
         string licenceSource = Path.Combine(ctx.Root, "pilot", "compliance", "licences");
         foreach (string licence in Directory.GetFiles(licenceSource, "*.txt"))
             File.Copy(licence, Path.Combine(licences, Path.GetFileName(licence)));
-        File.WriteAllText(Path.Combine(licences, "Model-LICENCE.txt"),
-            $"Model: {ctx.Model.FileName} (Whisper {ctx.Model.Name}), SHA-256 {ctx.Model.Sha256}\n" +
-            $"Weights: OpenAI Whisper, MIT License (text below).\n" +
-            $"File format conversion: whisper.cpp project (GGML), MIT License (see WhisperCpp-LICENCE.txt).\n" +
-            $"Obtained from: {ctx.Model.Url}\n\n" +
-            File.ReadAllText(Path.Combine(licenceSource, "OpenAI-Whisper-LICENCE.txt")));
+
+        var modelLicenceHeader = new StringBuilder();
+        modelLicenceHeader.AppendLine($"Model: {ctx.Model.DisplayName} ({ctx.Model.Name})");
+        modelLicenceHeader.AppendLine($"Upstream weights: NVIDIA ({ctx.Model.UpstreamRepository}, revision {ctx.Model.UpstreamRevision})");
+        modelLicenceHeader.AppendLine("Weights licence: Creative Commons Attribution 4.0 International (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)");
+        modelLicenceHeader.AppendLine($"Changes made: exported to ONNX and dynamically quantised to INT8 for CPU execution (revision {ctx.Model.Revision} at {ctx.Model.Repository}).");
+        modelLicenceHeader.AppendLine("ONNX export and nemo128.onnx preprocessor: onnx-asr (Ilya Stupakov), MIT License (see OnnxAsr-LICENCE.txt).");
+        modelLicenceHeader.AppendLine("Pinned files and SHA-256 checksums:");
+        foreach (ModelFileRecord f in ctx.Model.Files)
+            modelLicenceHeader.AppendLine($"  {f.Sha256}  {f.FileName} ({f.SizeBytes:N0} bytes)");
+        modelLicenceHeader.AppendLine();
+        modelLicenceHeader.Append(File.ReadAllText(Path.Combine(licenceSource, "NVIDIA-Parakeet-CC-BY-4.0-LICENCE.txt")));
+        File.WriteAllText(Path.Combine(licences, "Model-LICENCE.txt"), modelLicenceHeader.ToString());
+
         File.Copy(Path.Combine(ctx.Root, "pilot", "compliance", "THIRD-PARTY-NOTICES.txt"), Path.Combine(compliance, "THIRD-PARTY-NOTICES.txt"));
 
         List<Component> components = Sbom.Collect(ctx, runtime);
@@ -86,6 +96,17 @@ public static class Package
     {
         var files = Hashing.Files(runtime);
         long runtimeBytes = files.Sum(f => new FileInfo(Path.Combine(runtime, f)).Length);
+
+        var fileTable = new StringBuilder();
+        fileTable.AppendLine("| File | Role | Size (bytes) | SHA-256 |");
+        fileTable.AppendLine("|---|---|---|---|");
+        foreach (ModelFileRecord f in ctx.Model.Files)
+            fileTable.AppendLine($"| `{f.FileName}` | {f.Role} | {f.SizeBytes.ToString("N0", CultureInfo.InvariantCulture)} | `{f.Sha256}` |");
+
+        var verifyPs = new StringBuilder();
+        foreach (ModelFileRecord f in ctx.Model.Files)
+            verifyPs.AppendLine($"(Get-FileHash -Algorithm SHA256 '.\\01-Runtime\\win-x64\\models\\{f.FileName}').Hash");
+
         return new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["VERSION"] = ctx.Version,
@@ -96,18 +117,25 @@ public static class Package
             ["SDK_VERSION"] = ctx.SdkVersion,
             ["RUNTIME_VERSION"] = ctx.RuntimeVersion,
             ["REPO_URL"] = ctx.RepositoryUrl,
+            ["BRANCH_NAME"] = ctx.BranchName,
             ["PACKAGE_NAME"] = ctx.PackageName,
             ["ZIP_NAME"] = ctx.PackageName + ".zip",
             ["SOURCE_ZIP"] = ctx.SourceZipName,
             ["MODEL_NAME"] = ctx.Model.Name,
+            ["MODEL_DISPLAY_NAME"] = ctx.Model.DisplayName,
             ["MODEL_FILE"] = ctx.Model.FileName,
-            ["MODEL_SIZE"] = ctx.Model.SizeBytes.ToString("N0", System.Globalization.CultureInfo.InvariantCulture),
+            ["MODEL_FILE_COUNT"] = ctx.Model.Files.Count.ToString(),
+            ["MODEL_SIZE"] = ctx.Model.SizeBytes.ToString("N0", CultureInfo.InvariantCulture),
             ["MODEL_SIZE_MB"] = (ctx.Model.SizeBytes / 1024 / 1024).ToString(),
             ["MODEL_SHA256"] = ctx.Model.Sha256,
             ["MODEL_SHA256_SHORT"] = ctx.Model.Sha256[..12],
             ["MODEL_URL"] = ctx.Model.Url,
             ["MODEL_REPOSITORY"] = ctx.Model.Repository,
             ["MODEL_REVISION"] = ctx.Model.Revision,
+            ["MODEL_UPSTREAM_REPOSITORY"] = ctx.Model.UpstreamRepository,
+            ["MODEL_UPSTREAM_REVISION"] = ctx.Model.UpstreamRevision,
+            ["MODEL_FILES_TABLE"] = fileTable.ToString().TrimEnd(),
+            ["MODEL_VERIFY_POWERSHELL"] = verifyPs.ToString().TrimEnd(),
             ["RUNTIME_FILE_COUNT"] = files.Count.ToString(),
             ["RUNTIME_SIZE_MB"] = (runtimeBytes / 1024 / 1024).ToString(),
             ["DIRTY_WARNING"] = ctx.Dirty ? "\n> **WARNING: built from uncommitted changes. This is a dry run, not a release.**\n" : ""
@@ -128,13 +156,26 @@ public static class Package
     private static void WriteManifest(ReleaseContext ctx, string runtime, string path)
     {
         string exe = Path.Combine(runtime, "WinDictate.exe");
+        var modelFiles = new JsonArray();
+        foreach (ModelFileRecord f in ctx.Model.Files)
+        {
+            modelFiles.Add(new JsonObject
+            {
+                ["fileName"] = f.FileName,
+                ["sizeBytes"] = f.SizeBytes,
+                ["sha256"] = f.Sha256,
+                ["role"] = f.Role,
+                ["url"] = f.Url
+            });
+        }
+
         var manifest = new JsonObject
         {
             ["product"] = "WinDictate Restricted Pilot",
             ["version"] = ctx.Version,
             ["sourceRepository"] = ctx.RepositoryUrl,
             ["sourceCommit"] = ctx.Commit,
-            ["sourceBranch"] = "restricted-pilot-build",
+            ["sourceBranch"] = ctx.BranchName,
             ["sourceTreeClean"] = !ctx.Dirty,
             ["targetRuntime"] = "win-x64",
             ["selfContained"] = true,
@@ -146,10 +187,15 @@ public static class Package
             ["audioWrittenToDisk"] = false,
             ["startsWithWindows"] = false,
             ["clipboard"] = "restored after each paste; undelivered text removed after 120 seconds or on exit; marked to stay out of clipboard history and cloud clipboard",
+            ["speechEngine"] = "Microsoft.ML.OnnxRuntime 1.32.0 (CPU, telemetry disabled)",
+            ["modelName"] = ctx.Model.Name,
+            ["modelDisplayName"] = ctx.Model.DisplayName,
             ["modelFile"] = ctx.Model.FileName,
             ["modelSha256"] = ctx.Model.Sha256,
             ["modelSizeBytes"] = ctx.Model.SizeBytes,
             ["modelSource"] = ctx.Model.Url,
+            ["modelUpstream"] = $"{ctx.Model.UpstreamRepository} (revision {ctx.Model.UpstreamRevision})",
+            ["modelFiles"] = modelFiles,
             ["executableSha256"] = Hashing.Sha256Of(exe),
             ["programDllSha256"] = Hashing.Sha256Of(Path.Combine(runtime, "WinDictate.dll")),
             ["prerequisites"] = new JsonArray("Windows 11 x64", "CPU with AVX, AVX2 and FMA", "Microsoft Visual C++ 2015-2022 Redistributable (x64)"),

@@ -8,19 +8,51 @@ using System.Text.RegularExpressions;
 
 namespace ReleaseKit;
 
-/// <summary>The pinned speech model, as recorded in pilot/model.json.</summary>
-public sealed record ModelRecord(string Name, string FileName, long SizeBytes, string Sha256, string Url, string Repository, string Revision)
+/// <summary>One pinned file in the speech model bundle.</summary>
+public sealed record ModelFileRecord(string FileName, long SizeBytes, string Sha256, string Role, string Url);
+
+/// <summary>The pinned speech model bundle, as recorded in pilot/model.json.</summary>
+public sealed record ModelRecord(
+    string Name,
+    string DisplayName,
+    string FileName,
+    long SizeBytes,
+    string Sha256,
+    string Url,
+    string Repository,
+    string Revision,
+    string UpstreamRepository,
+    string UpstreamRevision,
+    IReadOnlyList<ModelFileRecord> Files)
 {
     public static ModelRecord Load(string root)
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "pilot", "model.json")));
         var m = doc.RootElement;
         var source = m.GetProperty("source");
+        var files = new List<ModelFileRecord>();
+        foreach (var item in m.GetProperty("files").EnumerateArray())
+        {
+            files.Add(new ModelFileRecord(
+                item.GetProperty("fileName").GetString()!,
+                item.GetProperty("sizeBytes").GetInt64(),
+                item.GetProperty("sha256").GetString()!,
+                item.GetProperty("role").GetString()!,
+                item.GetProperty("url").GetString()!));
+        }
+
         return new ModelRecord(
-            m.GetProperty("name").GetString()!, m.GetProperty("fileName").GetString()!,
-            m.GetProperty("sizeBytes").GetInt64(), m.GetProperty("sha256").GetString()!,
-            source.GetProperty("url").GetString()!, source.GetProperty("repository").GetString()!,
-            source.GetProperty("revision").GetString()!);
+            m.GetProperty("name").GetString()!,
+            m.GetProperty("displayName").GetString()!,
+            m.GetProperty("fileName").GetString()!,
+            m.GetProperty("sizeBytes").GetInt64(),
+            m.GetProperty("sha256").GetString()!,
+            source.GetProperty("url").GetString()!,
+            source.GetProperty("repository").GetString()!,
+            source.GetProperty("revision").GetString()!,
+            source.GetProperty("upstreamRepository").GetString()!,
+            source.GetProperty("upstreamRevision").GetString()!,
+            files);
     }
 }
 
@@ -47,6 +79,7 @@ public sealed class ReleaseContext
     public required string OutputRoot { get; init; }
     public required ModelRecord Model { get; init; }
     public string RepositoryUrl { get; init; } = "https://github.com/WebisityStudio/windictate";
+    public string BranchName { get; init; } = "restricted-pilot-parakeet";
     public string RuntimeVersion { get; set; } = "";
     public string WorkDir => Path.Combine(OutputRoot, "_work");
     public string PackageName => $"WinDictate-Restricted-Pilot-{Version}-Submission";
@@ -73,7 +106,7 @@ public sealed class ReleaseContext
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         foreach (string line in Log)
         {
-            string untimed = System.Text.RegularExpressions.Regex.Replace(line, @"^\d\d:\d\d:\d\d ", "");
+            string untimed = Regex.Replace(line, @"^\d\d:\d\d:\d\d ", "");
             string clean = untimed.Replace(OutputRoot, "<output>", StringComparison.OrdinalIgnoreCase)
                                .Replace(Root, "<repo>", StringComparison.OrdinalIgnoreCase);
             if (home.Length > 3) clean = clean.Replace(home, "<home>", StringComparison.OrdinalIgnoreCase);
@@ -122,7 +155,7 @@ public static class BuildCommand
             Model = ModelRecord.Load(root)
         };
 
-        ctx.Say($"WinDictate Restricted Pilot {ctx.Version} from commit {commit}{(dirty ? " (UNCOMMITTED CHANGES: dry run only)" : "")}");
+        ctx.Say($"WinDictate Restricted Pilot {ctx.Version} ({ctx.Model.DisplayName}) from commit {commit}{(dirty ? " (UNCOMMITTED CHANGES: dry run only)" : "")}");
         ctx.Say($".NET SDK {sdk}; output {output}");
 
         if (Directory.Exists(ctx.SubmissionDir) || File.Exists(ctx.ZipPath))
@@ -151,13 +184,13 @@ public static class BuildCommand
         ctx.RuntimeVersion = RuntimePackVersion(publish);
         CheckPublishOutput(publish, ctx);
 
-        string model = await ModelFile.ObtainAsync(ctx, options.Get("model"));
+        string modelDir = await ModelFile.ObtainAllAsync(ctx, options.Get("model"));
 
         string sourceZip = Path.Combine(ctx.WorkDir, ctx.SourceZipName);
         ctx.Say("Archiving the exact source of the commit (tracked files only, no .git history)");
         Run(root, "git", $"archive --format=zip --prefix=WinDictate-Restricted-Pilot-{ctx.Version}-source/ -o \"{sourceZip}\" {commit}", ctx);
 
-        Package.Assemble(ctx, publish, model, sourceZip);
+        Package.Assemble(ctx, publish, modelDir, sourceZip);
 
         ctx.Say("Sanitisation scan of the whole package");
         File.WriteAllLines(Path.Combine(ctx.SubmissionDir, "05-Release", "BUILD-LOG.txt"), ctx.LogForPackage());
@@ -220,11 +253,14 @@ public static class BuildCommand
     private static void CheckPublishOutput(string publish, ReleaseContext ctx)
     {
         string[] required = { "WinDictate.exe", "WinDictate.dll", "LICENSE.txt", "THIRD-PARTY-NOTICES.txt",
-                              Path.Combine("runtimes", "win-x64", "whisper.dll"), Path.Combine("runtimes", "win-x64", "ggml-cpu-whisper.dll") };
+                              "Microsoft.ML.OnnxRuntime.dll", "onnxruntime.dll", "onnxruntime_providers_shared.dll" };
         foreach (string file in required)
             if (!File.Exists(Path.Combine(publish, file))) throw new ReleaseException($"The publish output is missing {file}.");
-        foreach (string unwanted in new[] { Path.Combine("runtimes", "win-x86"), Path.Combine("runtimes", "win-arm64") })
+        foreach (string unwanted in new[] { Path.Combine("runtimes", "win-x86"), Path.Combine("runtimes", "win-arm64"),
+                                            Path.Combine("runtimes", "osx-arm64"), Path.Combine("runtimes", "linux-x64") })
             if (Directory.Exists(Path.Combine(publish, unwanted))) throw new ReleaseException($"The publish output still has {unwanted}.");
+        string[] libs = Directory.GetFiles(publish, "*.lib", SearchOption.AllDirectories);
+        if (libs.Length > 0) throw new ReleaseException("Static import libraries (.lib) are in the publish output: " + string.Join(", ", libs.Select(Path.GetFileName)));
         string[] pdbs = Directory.GetFiles(publish, "*.pdb", SearchOption.AllDirectories);
         if (pdbs.Length > 0) throw new ReleaseException("Debug symbol files are in the publish output: " + string.Join(", ", pdbs.Select(Path.GetFileName)));
         int files = Directory.GetFiles(publish, "*", SearchOption.AllDirectories).Length;
@@ -274,41 +310,53 @@ public static class BuildCommand
     }
 }
 
-/// <summary>The pinned model: a given local copy, the build cache, or a fresh download; always checked.</summary>
+/// <summary>The pinned model bundle: a given local folder, the build cache, or fresh downloads; every file checked.</summary>
 public static class ModelFile
 {
-    public static async Task<string> ObtainAsync(ReleaseContext ctx, string? given)
+    public static async Task<string> ObtainAllAsync(ReleaseContext ctx, string? given)
     {
         ModelRecord model = ctx.Model;
-        string path = given != null
+        string dir = given != null
             ? Path.GetFullPath(given)
-            : Path.Combine(ctx.Root, ".model-cache", model.FileName);
+            : Path.Combine(ctx.Root, ".model-cache", model.Name);
 
-        if (!File.Exists(path))
+        if (given != null && !Directory.Exists(dir))
+            throw new ReleaseException($"--model {given} must be a folder containing all {model.Files.Count} pinned model files.");
+
+        Directory.CreateDirectory(dir);
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+
+        foreach (ModelFileRecord item in model.Files)
         {
-            if (given != null) throw new ReleaseException($"--model {given} does not exist.");
-            ctx.Say($"Downloading {model.FileName} ({model.SizeBytes / 1024 / 1024} MB) from the pinned revision {model.Revision[..12]}…");
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            string partial = path + ".part";
-            using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) })
-            using (var response = await http.GetAsync(model.Url, HttpCompletionOption.ResponseHeadersRead))
+            string path = Path.Combine(dir, item.FileName);
+            if (!File.Exists(path))
             {
-                response.EnsureSuccessStatusCode();
-                await using var source = await response.Content.ReadAsStreamAsync();
-                await using var target = File.Create(partial);
-                await source.CopyToAsync(target);
+                if (given != null) throw new ReleaseException($"--model folder {given} is missing {item.FileName}.");
+                string sizeLabel = item.SizeBytes >= 1024 * 1024
+                    ? $"{item.SizeBytes / 1024 / 1024} MB"
+                    : $"{Math.Max(1, item.SizeBytes / 1024)} KB";
+                ctx.Say($"Downloading {item.FileName} ({sizeLabel}) from pinned revision {model.Revision[..12]}…");
+                string partial = path + ".part";
+                using (var response = await http.GetAsync(item.Url, HttpCompletionOption.ResponseHeadersRead))
+                {
+                    response.EnsureSuccessStatusCode();
+                    await using var source = await response.Content.ReadAsStreamAsync();
+                    await using var target = File.Create(partial);
+                    await source.CopyToAsync(target);
+                }
+                File.Move(partial, path, overwrite: true);
             }
-            File.Move(partial, path, overwrite: true);
+
+            ctx.Say($"Checking {item.FileName}: size and SHA-256 against pilot/model.json");
+            long size = new FileInfo(path).Length;
+            if (size != item.SizeBytes)
+                throw new ReleaseException($"{path} is {size} bytes; the pinned file is {item.SizeBytes} bytes.");
+            string hash = Hashing.Sha256Of(path);
+            if (!string.Equals(hash, item.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new ReleaseException($"{path} has SHA-256 {hash}; the pinned file is {item.Sha256}.");
+            ctx.Say($"Verified {item.FileName}: SHA-256 {hash}");
         }
 
-        ctx.Say($"Checking {model.FileName}: size and SHA-256 against pilot/model.json");
-        long size = new FileInfo(path).Length;
-        if (size != model.SizeBytes)
-            throw new ReleaseException($"{path} is {size} bytes; the pinned model is {model.SizeBytes} bytes.");
-        string hash = Hashing.Sha256Of(path);
-        if (!string.Equals(hash, model.Sha256, StringComparison.OrdinalIgnoreCase))
-            throw new ReleaseException($"{path} has SHA-256 {hash}; the pinned model is {model.Sha256}.");
-        ctx.Say($"Model verified: SHA-256 {hash}");
-        return path;
+        return dir;
     }
 }

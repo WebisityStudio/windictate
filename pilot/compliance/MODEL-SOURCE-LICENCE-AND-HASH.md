@@ -1,38 +1,39 @@
-# Model source, licence and hash
+# Model source, licence and hashes
 
 The one speech recognition model in WinDictate Restricted Pilot {{VERSION}}.
 
 | | |
 |---|---|
-| Model | OpenAI Whisper **{{MODEL_NAME}}** (small, English-only) |
-| Format | GGML (the whisper.cpp file format) |
-| File name | `{{MODEL_FILE}}` |
-| Size | {{MODEL_SIZE}} bytes |
-| SHA-256 | `{{MODEL_SHA256}}` |
-| Location in the package | `01-Runtime/win-x64/models/{{MODEL_FILE}}` |
-| Location when installed | `<install folder>\models\{{MODEL_FILE}}` |
-| Upstream repository | {{MODEL_REPOSITORY}} |
-| Pinned revision | `{{MODEL_REVISION}}` (a fixed commit of the repository, not "latest") |
-| Download URL (pinned) | {{MODEL_URL}} |
-| Licence | MIT. Model weights: OpenAI (MIT, `LICENCES/Model-LICENCE.txt` and `LICENCES/OpenAI-Whisper-LICENCE.txt`). GGML conversion: whisper.cpp project (MIT, `LICENCES/WhisperCpp-LICENCE.txt`). The upstream repository is tagged `license: mit` |
-| Why this model | Balanced accuracy and speed on laptop processors; English-only models are more accurate for English than multilingual ones of the same size. Smaller models (base.en) are faster but less accurate; larger ones are too slow on typical laptops without a GPU |
+| Model | **{{MODEL_DISPLAY_NAME}}** (`{{MODEL_NAME}}`, English-only, ~600 million parameters) |
+| Format | ONNX (INT8 dynamically quantised encoder and TDT decoder/joint, plus NeMo 128-mel ONNX audio preprocessor and SentencePiece vocabulary) |
+| Files in bundle | {{MODEL_FILE_COUNT}} pinned files, {{MODEL_SIZE}} bytes (~{{MODEL_SIZE_MB}} MB) in total |
+| Primary encoder SHA-256 | `{{MODEL_SHA256}}` |
+| Location in the package | `01-Runtime/win-x64/models/` |
+| Location when installed | `<install folder>\models\` |
+| Upstream weights | {{MODEL_UPSTREAM_REPOSITORY}}, revision `{{MODEL_UPSTREAM_REVISION}}` (NVIDIA) |
+| Pinned ONNX export | {{MODEL_REPOSITORY}}, revision `{{MODEL_REVISION}}` (a fixed commit, not "latest") |
+| Weights licence | **Creative Commons Attribution 4.0 International (CC-BY-4.0)** — commercial and internal enterprise use permitted; requires attribution to NVIDIA, licence link (`https://creativecommons.org/licenses/by/4.0/`), and notice of changes made (exported and INT8-quantised to ONNX). Full text in `LICENCES/Model-LICENCE.txt` and `LICENCES/NVIDIA-Parakeet-CC-BY-4.0-LICENCE.txt` |
+| Conversion / preprocessor licence | **MIT** (`onnx-asr` project by Ilya Stupakov, `LICENCES/OnnxAsr-LICENCE.txt`) |
+| Why this model | FastConformer + Token-and-Duration Transducer (TDT) scales linearly with actual spoken duration (no fixed 30-second padding) and uses hardware INT8 instructions on modern laptop CPUs, delivering substantially higher English accuracy and cleaner punctuation than Whisper `small.en` while staying fast without a GPU |
 
-## How the hash is established and enforced
+## Pinned files
 
-1. The SHA-256 above is the Git LFS object ID that the upstream repository publishes for this file at the pinned revision (Git LFS identifies files by their SHA-256).
-2. It is recorded in the source in two places: `pilot/model.json`, which the release tool uses, and `src/WinDictate/Core/PilotModel.cs`, compiled into the program. A unit test fails the build if they differ.
-3. The release tool downloads the file from the pinned URL (or takes a local copy) and refuses to package it unless its size and SHA-256 match.
-4. The packaged file is listed in `05-Release/SHA256SUMS.txt`.
-5. WinDictate checks the size and SHA-256 again **every time it starts**, before loading the model. A missing or different file is not loaded: the program explains the problem and exits.
+{{MODEL_FILES_TABLE}}
+
+## How the hashes are established and enforced
+
+1. Each SHA-256 above is the verified hash of the file at the pinned commit `{{MODEL_REVISION}}`.
+2. Every file's name, size and SHA-256 are recorded in two places: `pilot/model.json`, which the release tool uses, and `src/WinDictate/Core/PilotModel.cs`, compiled into the program. A unit test fails the build if they differ.
+3. The release tool obtains the files from the pinned revision (or a local copy passed with `-Model`) and refuses to package them unless every file's size and SHA-256 match.
+4. Every packaged file is listed in `05-Release/SHA256SUMS.txt`.
+5. WinDictate checks every file's size and SHA-256 again **every time it starts**, before loading any ONNX session. If any file is missing or differs, nothing is loaded: the program explains which file failed and exits.
 
 ## Verify it yourself
 
 Windows PowerShell:
 
 ```powershell
-(Get-FileHash -Algorithm SHA256 '.\01-Runtime\win-x64\models\{{MODEL_FILE}}').Hash
+{{MODEL_VERIFY_POWERSHELL}}
 ```
 
-macOS or Linux: `shasum -a 256 01-Runtime/win-x64/models/{{MODEL_FILE}}`
-
-Expected (case does not matter): `{{MODEL_SHA256}}`
+macOS or Linux: `shasum -a 256 01-Runtime/win-x64/models/*`

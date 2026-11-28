@@ -205,8 +205,8 @@ public partial class App : Application
     {
         _modelProblem = check;
         MessageBox.Show("WinDictate cannot start dictation.\n\n" + message +
-            "\n\nAsk IT to reinstall WinDictate Restricted Pilot. Expected file: models\\" + PilotModel.FileName +
-            " (SHA-256 " + PilotModel.Sha256 + ").", "WinDictate", MessageBoxButton.OK, MessageBoxImage.Error);
+            "\n\nAsk IT to reinstall WinDictate Restricted Pilot. Expected model: " + PilotModel.DisplayName +
+            " in models\\ (encoder SHA-256 " + PilotModel.Sha256 + ").", "WinDictate", MessageBoxButton.OK, MessageBoxImage.Error);
         Quit(3);
     }
 

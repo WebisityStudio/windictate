@@ -22,7 +22,7 @@ WinDictate is a push-to-talk dictation tool for Windows 11. Hold **Ctrl+Alt**, s
 | Version | {{VERSION}} |
 | Source | {{REPO_URL}}, commit `{{COMMIT}}` ({{COMMIT_DATE}}) |
 | Built | {{BUILD_DATE}} with .NET SDK {{SDK_VERSION}}; self-contained .NET {{RUNTIME_VERSION}} runtime for win-x64 |
-| Speech model | `{{MODEL_FILE}}` (Whisper {{MODEL_NAME}}), {{MODEL_SIZE}} bytes, SHA-256 `{{MODEL_SHA256}}` |
+| Speech model | {{MODEL_DISPLAY_NAME}} ({{MODEL_FILE_COUNT}} pinned files in `models/`, {{MODEL_SIZE}} bytes total; encoder SHA-256 `{{MODEL_SHA256}}`) |
 | Program folder | `01-Runtime/win-x64`: {{RUNTIME_FILE_COUNT}} files, {{RUNTIME_SIZE_MB}} MB including the model |
 
 ## Where things are
@@ -38,7 +38,7 @@ WinDictate is a push-to-talk dictation tool for Windows 11. Hold **Ctrl+Alt**, s
 
 ## Requirements
 
-Windows 11 x64; a processor with AVX, AVX2 and FMA; the Microsoft Visual C++ 2015-2022 Redistributable (x64), which is **not** included and should come through the normal software deployment route; about 1 GB of free memory and 700 MB of disk. Details: `03-Documentation/INSTALLATION-INSTRUCTIONS.md`.
+Windows 11 x64; a processor with AVX, AVX2 and FMA; the Microsoft Visual C++ 2015-2022 Redistributable (x64), which is **not** included and should come through the normal software deployment route; about 1.5 GB of free memory and 900 MB of disk. Details: `03-Documentation/INSTALLATION-INSTRUCTIONS.md`.
 
 ## Verify the package
 

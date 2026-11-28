@@ -3,15 +3,16 @@ using System.Text.RegularExpressions;
 namespace WinDictate.Core;
 
 /// <summary>
-/// Pure text handling between Whisper and insertion (unit-tested off Windows).
+/// Pure text handling between speech recognition and insertion (unit-tested off Windows).
+/// Deterministic rules only — no generative rewriting.
 /// </summary>
 public static class TranscriptText
 {
-    // Whisper marks non-speech audio with annotations such as [BLANK_AUDIO],
-    // [MUSIC], [ Silence ], (coughing), (upbeat music) or *sighs*. Dictated text
-    // can contain brackets too ("[GBP]", "(not the current account)"), so a span
-    // is only treated as an annotation when every word in it describes a sound
-    // and at least one word is an actual sound or noise word.
+    // Non-speech annotations such as [BLANK_AUDIO], [MUSIC], [ Silence ],
+    // (coughing), (upbeat music) or *sighs*. Dictated text can contain brackets
+    // too ("[GBP]", "(not the current account)"), so a span is only treated as
+    // an annotation when every word in it describes a sound and at least one
+    // word is an actual sound or noise word.
 
     private static readonly HashSet<string> SoundWords = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -49,7 +50,7 @@ public static class TranscriptText
         "speaking", "speaks", "language", "clears", "clearing", "phone", "keyboard", "dog", "birds"
     };
 
-    private const char Removed = '\u0001'; // placeholder for a removed annotation; never in Whisper output
+    private const char Removed = '\u0001'; // placeholder for a removed annotation; never in model output
 
     private static readonly Regex SquareSpan = new(@"\[([^\[\]\r\n]{1,80})\]", RegexOptions.CultureInvariant);
     private static readonly Regex RoundSpan = new(@"\(([^()\r\n]{1,80})\)", RegexOptions.CultureInvariant);
@@ -70,6 +71,24 @@ public static class TranscriptText
     private static readonly Regex BetweenWords =
         new(@"\s*" + RemovedRun + @"\s*", RegexOptions.CultureInvariant);
 
+    // Unambiguous non-lexical hesitation fillers ("Um, we should", "we, uh, need").
+    // Never touches real English words such as "so", "like", "well" or "actually".
+    private static readonly Regex LeadingFiller =
+        new(@"^(?:(?:um+|uh+|er+m?|ah+|hmm+)\b[,\s]*)+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex MidFiller =
+        new(@"(?:,\s*|\s+)(?:um+|uh+|er+m?|hmm+)\b(?:\s*,|\s+(?=[A-Za-z]))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex TrailingFiller =
+        new(@"(?:,\s*|\s+)(?:um+|uh+|er+m?|hmm+)\b([.!?]?)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex StutteredWord =
+        new(@"\b(the|a|an|to|of|in|on|at|for|with|and|or|but|that|this|we|i|it|is|was|are|be|have|had)\s+\1\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex SpaceBeforePunct =
+        new(@"\s+([.,!?;:])", RegexOptions.CultureInvariant);
+    private static readonly Regex DoubleComma =
+        new(@",\s*,+", RegexOptions.CultureInvariant);
+    private static readonly Regex SentenceStartAfterPeriod =
+        new(@"([.!?]\s+)([a-z])", RegexOptions.CultureInvariant);
+
     /// <summary>
     /// The exact text to insert: trimmed, plus one trailing space when enabled so
     /// that consecutive dictations do not run together ("Hello there.How are you?").
@@ -83,8 +102,8 @@ public static class TranscriptText
     }
 
     /// <summary>
-    /// Removes Whisper's non-speech annotations and tidies the whitespace they
-    /// leave behind, without touching dictated content in brackets.
+    /// Removes non-speech annotations and tidies the whitespace they leave behind,
+    /// without touching dictated content in brackets.
     /// </summary>
     public static string StripAnnotations(string raw)
     {
@@ -103,6 +122,78 @@ public static class TranscriptText
             text = BetweenWords.Replace(text, " ");
         }
         return text.Trim();
+    }
+
+    /// <summary>
+    /// Safe, deterministic post-recognition tidy: removes unambiguous hesitation
+    /// fillers (um/uh/er/erm), collapses accidental repeated function words, tidies
+    /// sentence capitalisation and punctuation spacing, and applies optional custom
+    /// word casing or <c>heard=written</c> replacements.
+    /// </summary>
+    public static string Tidy(string raw, string? vocabularyHint = null)
+    {
+        string text = StripAnnotations(raw);
+        if (text.Length == 0) return "";
+
+        text = LeadingFiller.Replace(text, "");
+        text = MidFiller.Replace(text, m => m.Value.StartsWith(',') && m.Value.EndsWith(',') ? ", " : " ");
+        text = TrailingFiller.Replace(text, "$1");
+        text = StutteredWord.Replace(text, "$1");
+        text = DoubleComma.Replace(text, ",");
+        text = SpaceBeforePunct.Replace(text, "$1");
+        text = Whitespace.Replace(text, " ").Trim();
+
+        if (text.Length == 0) return "";
+
+        // Capitalise the first letter if filler removal exposed a lowercase sentence start.
+        if (char.IsLower(text[0]))
+            text = char.ToUpperInvariant(text[0]) + text[1..];
+        text = SentenceStartAfterPeriod.Replace(text, m => m.Groups[1].Value + char.ToUpperInvariant(m.Groups[2].Value[0]));
+
+        if (!string.IsNullOrWhiteSpace(vocabularyHint))
+            text = ApplyCustomWords(text, vocabularyHint);
+
+        return text.Trim();
+    }
+
+    /// <summary>
+    /// Applies user-entered custom words deterministically after recognition.
+    /// Plain entries (<c>GDPR, WinDictate</c>) fix exact whole-word casing;
+    /// <c>heard=written</c> entries replace exact whole words or phrases case-insensitively.
+    /// </summary>
+    public static string ApplyCustomWords(string text, string vocabularyHint)
+    {
+        if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(vocabularyHint))
+            return text;
+
+        string result = text;
+        string[] entries = vocabularyHint.Split(new[] { ',', ';', '\r', '\n' },
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        foreach (string entry in entries)
+        {
+            if (entry.Length == 0) continue;
+            int eq = entry.IndexOf('=');
+            string find;
+            string replace;
+            if (eq > 0 && eq < entry.Length - 1)
+            {
+                find = entry[..eq].Trim();
+                replace = entry[(eq + 1)..].Trim();
+            }
+            else
+            {
+                find = entry;
+                replace = entry;
+            }
+            if (find.Length == 0 || replace.Length == 0) continue;
+
+            // Match whole tokens only so partial substrings inside other words are never altered.
+            var pattern = new Regex($@"(?<![\p{{L}}\p{{N}}_]){Regex.Escape(find)}(?![\p{{L}}\p{{N}}_])",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            result = pattern.Replace(result, _ => replace);
+        }
+        return result;
     }
 
     private static string RemoveIfAnnotation(Match m) =>

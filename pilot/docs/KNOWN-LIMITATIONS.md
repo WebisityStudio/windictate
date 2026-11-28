@@ -4,9 +4,10 @@ WinDictate Restricted Pilot {{VERSION}}. Known before the pilot, stated plainly 
 
 ## Recognition
 
-- **Accuracy is not guaranteed.** The small English model makes mistakes, most often with names, numbers, amounts, acronyms, specialist terms and strong accents. Every dictation must be reviewed. **Custom words** help somewhat.
+- **Accuracy is not guaranteed.** Speech recognition makes mistakes, most often with names, numbers, amounts, acronyms, specialist terms and strong regional accents. Every dictation must be reviewed.
+- **US-English spelling tendency.** Parakeet TDT 0.6B v2 is trained primarily on US English corpora and may output US spellings (for example "organize" or "color"). **Custom words** under Settings > Advanced can fix exact acronym casing or apply `heard=written` replacements deterministically after recognition.
 - **English only.** The model is English-only; other languages are not recognised.
-- **Speed depends on the laptop.** Recognition uses the processor (no GPU). Expect a few seconds for a typical sentence on a recent laptop, longer on older or busy machines. UAT test T-2 measures it.
+- **Speed depends on the laptop.** Recognition uses the processor (no GPU), scaling linearly with spoken duration. Expect roughly 1 to 3 seconds for a typical sentence on a modern laptop. UAT test T-2 measures it.
 - **Background noise and distance** from the microphone reduce accuracy; a headset is recommended.
 
 ## Insertion

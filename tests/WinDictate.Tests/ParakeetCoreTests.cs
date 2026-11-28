@@ -1,0 +1,117 @@
+using WinDictate.Core;
+using Xunit;
+
+namespace WinDictate.Tests;
+
+/// <summary>Unit tests for the pure Parakeet audio, vocabulary, TDT helper and text-tidy logic.</summary>
+public sealed class ParakeetCoreTests
+{
+    [Fact]
+    public void WavParser_Reads16KhzMonoPcm16_AndRejectsInvalidHeaders()
+    {
+        short[] pcm = { 0, 16384, -16384, 32767, -32768 };
+        byte[] wav = ParakeetAudio.BuildPcm16MonoWav(pcm);
+        using var ms = new MemoryStream(wav);
+        float[] samples = ParakeetAudio.ReadPcm16MonoWav(ms);
+
+        Assert.Equal(pcm.Length, samples.Length);
+        Assert.Equal(0f, samples[0], 4);
+        Assert.Equal(0.5f, samples[1], 4);
+        Assert.Equal(-0.5f, samples[2], 4);
+        Assert.InRange(samples[3], 0.999f, 1.0f);
+        Assert.Equal(-1.0f, samples[4], 4);
+
+        Assert.Throws<InvalidDataException>(() => ParakeetAudio.ParsePcm16MonoWav(new byte[10]));
+        Assert.Throws<InvalidDataException>(() => ParakeetAudio.ParsePcm16MonoWav(new byte[64]));
+    }
+
+    [Fact]
+    public void SilenceTrimmer_RemovesLongDeadAir_WhileKeepingSpeechAndPadding()
+    {
+        // 1.0 s silence, 0.5 s speech, 1.0 s silence at 16 kHz = 40,000 samples
+        var samples = new float[40_000];
+        for (int i = 16_000; i < 24_000; i++)
+            samples[i] = 0.2f * MathF.Sin(i * 0.1f);
+
+        float[] trimmed = ParakeetAudio.TrimSilence(samples, sampleRate: 16_000, padMs: 200);
+
+        // Expect roughly 0.5 s speech + 0.2 s pad before + 0.2 s pad after = ~0.9 s (14,400 samples)
+        Assert.InRange(trimmed.Length, 13_000, 16_000);
+        Assert.True(trimmed.Length < samples.Length / 2);
+    }
+
+    [Fact]
+    public void LongAudioSplitter_LeavesShortClipsUntouched_AndSplitsLongClipsAtQuietValley()
+    {
+        var shortClip = new float[16_000 * 10];
+        Assert.Single(ParakeetAudio.SplitLongAudio(shortClip, maxChunkSeconds: 90));
+
+        // 25 s clip with maxChunkSeconds=20 and a quiet gap at 18.0..18.5 s
+        var longClip = new float[16_000 * 25];
+        Array.Fill(longClip, 0.25f);
+        for (int i = 16_000 * 18; i < 16_000 * 18 + 8_000; i++) longClip[i] = 0f;
+
+        var chunks = ParakeetAudio.SplitLongAudio(longClip, sampleRate: 16_000, maxChunkSeconds: 20);
+        Assert.Equal(2, chunks.Count);
+        Assert.Equal(longClip.Length, chunks.Sum(c => c.Count));
+        // Split should land inside the silent valley at 18.0..18.5 s (288,000..296,000)
+        Assert.InRange(chunks[0].Count, 287_000, 297_000);
+    }
+
+    [Fact]
+    public void VocabularyAndDetokenizer_PreserveCurrencyPunctuationAndSpaces()
+    {
+        var vocab = ParakeetDecoder.LoadVocab(new[]
+        {
+            "<unk> 0",
+            "\u2581Transfer 1",
+            "\u2581 2",
+            "£ 3",
+            "5 4",
+            ", 5",
+            "0 6",
+            "\u2581to 7",
+            "\u2581the 8",
+            "\u2581client 9",
+            "' 10",
+            "s 11",
+            "\u2581ISA 12",
+            ". 13",
+            "<blk> 14"
+        });
+
+        Assert.Equal(14, vocab.BlankIndex);
+        Assert.Equal(15, vocab.Tokens.Length);
+
+        string text = ParakeetDecoder.DecodeTokens(new[] { 1, 2, 3, 4, 5, 6, 6, 6, 7, 8, 9, 10, 11, 12, 13, 14, 0 }, vocab);
+        Assert.Equal("Transfer £5,000 to the client's ISA.", text);
+    }
+
+    [Theory]
+    [InlineData(0, 12, 6)]  // 10-core/12-thread hybrid laptop -> 6 threads
+    [InlineData(0, 8, 4)]
+    [InlineData(0, 4, 2)]
+    [InlineData(0, 2, 2)]
+    [InlineData(0, 24, 6)]  // capped at 6 by default
+    [InlineData(3, 12, 3)]  // explicit setting honoured
+    public void ThreadCount_IsTunedForHybridLaptops(int configured, int logical, int expected) =>
+        Assert.Equal(expected, ParakeetDecoder.ChooseThreadCount(configured, logical));
+
+    [Theory]
+    [InlineData("Um, please send the report.", "Please send the report.")]
+    [InlineData("We, uh, need to review the the numbers.", "We, need to review the numbers.")]
+    [InlineData("Please send the quarterly report, erm.", "Please send the quarterly report.")]
+    [InlineData("Well, so we should check this.", "Well, so we should check this.")] // real English words stay untouched
+    [InlineData("It is warm in summer.", "It is warm in summer.")] // "um" inside "summer" stays untouched
+    public void Tidy_RemovesUnambiguousFillersAndStutters_WithoutAlteringRealWords(string raw, string expected) =>
+        Assert.Equal(expected, TranscriptText.Tidy(raw));
+
+    [Fact]
+    public void CustomWords_FixesCasingAndExplicitReplacements_OnWholeWordsOnly()
+    {
+        string result = TranscriptText.Tidy(
+            "please check gdpr and kyc compliance for windictate and parakit today.",
+            "GDPR, KYC, WinDictate, parakit=Parakeet");
+        Assert.Equal("Please check GDPR and KYC compliance for WinDictate and Parakeet today.", result);
+    }
+}

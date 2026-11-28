@@ -15,7 +15,7 @@ name: pilot-release
 
 on:
   push:
-    branches: [ restricted-pilot-build ]
+    branches: [ restricted-pilot-build, restricted-pilot-parakeet ]
     tags: [ 'pilot-v*' ]
   workflow_dispatch:
 
@@ -214,7 +214,9 @@ jobs:
             $checked = @($installOut | Where-Object { $_ -match '^Checked (\d+) program files' }) | Select-Object -First 1
             Assert ($checked -and [int]([regex]::Match($checked, '\d+').Value) -gt 0) "the install did not check the files against SHA256SUMS.txt (round $round)"
             Assert (Test-Path -LiteralPath (Join-Path $dest 'WinDictate.exe')) 'program not installed'
-            Assert (Test-Path -LiteralPath (Join-Path $dest 'models\ggml-small.en.bin')) 'model not installed'
+            foreach ($mf in 'nemo128.onnx', 'encoder-model.int8.onnx', 'decoder_joint-model.int8.onnx', 'vocab.txt') {
+              Assert (Test-Path -LiteralPath (Join-Path $dest "models\$mf")) "model file $mf not installed"
+            }
             Assert (Test-Path -LiteralPath $shortcut) 'Start Menu shortcut missing'
             $startup = @(Get-StartupEntries)
             Assert ($startup.Count -eq 0) "a start-up entry was created: $($startup -join ', ')"

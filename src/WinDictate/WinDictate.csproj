@@ -10,9 +10,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>WinDictate</AssemblyName>
     <RootNamespace>WinDictate</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Product>WinDictate Restricted Pilot</Product>
-    <Description>Local push-to-talk dictation for Windows (restricted pilot build: local speech recognition only)</Description>
+    <Description>Local push-to-talk dictation for Windows (restricted pilot build: local Parakeet TDT speech recognition only)</Description>
     <Authors>Konrad Major</Authors>
     <Copyright>Copyright (c) 2026 Konrad Major. MIT License.</Copyright>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -26,8 +26,7 @@
     <!-- Microphone capture (waveIn) only: the NAudio meta-package would also bring
          ASIO, MIDI, WASAPI and WinForms parts this app does not use. -->
     <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
-    <PackageReference Include="Whisper.net" Version="1.9.1" />
-    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
   </ItemGroup>
 
   <!--
@@ -38,18 +37,18 @@
   <ItemGroup>
     <AssemblyMetadata Include="BuildDateUtc" Value="$(BuildDateUtc)" Condition="'$(BuildDateUtc)' != ''" />
     <AssemblyMetadata Include="SourceCommit" Value="$(SourceRevisionId)" Condition="'$(SourceRevisionId)' != ''" />
-    <AssemblyMetadata Include="Edition" Value="Restricted Pilot" />
+    <AssemblyMetadata Include="Edition" Value="Restricted Pilot (Parakeet)" />
   </ItemGroup>
 
   <!--
-    Only the x64 speech engine ships. Whisper.net.Runtime also brings x86 and
-    ARM64 copies of its native libraries; they would never be loaded here.
+    Only the win-x64 native ONNX Runtime DLLs ship: strip C/C++ import libraries
+    (.lib, including unused provider .lib files) and any other-platform copies.
   -->
-  <Target Name="KeepOnlyX64SpeechEngine" BeforeTargets="AssignTargetPaths">
+  <Target Name="KeepOnlyX64SpeechEngine" AfterTargets="ComputeFilesToPublish">
     <ItemGroup>
-      <_OtherArchitectureSpeechEngine Include="@(None)"
-          Condition="$([System.String]::new('%(None.FullPath)').Contains('whisper.net.runtime')) And ($([System.String]::new('%(None.FullPath)').Contains('win-x86')) Or $([System.String]::new('%(None.FullPath)').Contains('win-arm64')))" />
-      <None Remove="@(_OtherArchitectureSpeechEngine)" />
+      <_UnwantedSpeechEngine Include="@(ResolvedFileToPublish)"
+          Condition="'%(ResolvedFileToPublish.Extension)' == '.lib' Or $([System.String]::new('%(ResolvedFileToPublish.FullPath)').Contains('win-x86')) Or $([System.String]::new('%(ResolvedFileToPublish.FullPath)').Contains('win-arm64')) Or $([System.String]::new('%(ResolvedFileToPublish.FullPath)').Contains('osx-')) Or $([System.String]::new('%(ResolvedFileToPublish.FullPath)').Contains('linux-'))" />
+      <ResolvedFileToPublish Remove="@(_UnwantedSpeechEngine)" />
     </ItemGroup>
   </Target>
 

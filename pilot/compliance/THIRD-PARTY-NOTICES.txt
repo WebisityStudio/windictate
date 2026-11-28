@@ -2,26 +2,31 @@ WinDictate Restricted Pilot - third-party notices
 ==================================================
 
 WinDictate is released under the MIT License (see LICENSE.txt beside this file).
-This program includes the components below. Each is used unmodified and is
-distributed under its own licence, reproduced in full further down.
+This program includes the components below. Each is distributed under its own
+licence, reproduced in full further down (and in 04-Compliance/LICENCES/ of the
+submission package).
 
-1. Whisper.net 1.9.1 and Whisper.net.Runtime 1.9.1
-   By: Sandro Hanea
-   Source: https://github.com/sandrohanea/whisper.net
+1. Microsoft.ML.OnnxRuntime 1.32.0 and Microsoft.ML.OnnxRuntime.Managed 1.32.0
+   By: Microsoft Corporation
+   Source: https://github.com/microsoft/onnxruntime (commit fab30a46491a40f5e4c968b80e8a59acbbb91b53)
    Licence: MIT
-   Purpose: Managed bindings and the packaged native speech engine.
+   Purpose: Local CPU speech inference engine (onnxruntime.dll, onnxruntime_providers_shared.dll,
+            Microsoft.ML.OnnxRuntime.dll), with ONNX Runtime telemetry explicitly disabled.
+            Full third-party notices for ONNX Runtime ship in 04-Compliance/LICENCES/OnnxRuntime-THIRD-PARTY-NOTICES.txt.
 
-2. whisper.cpp 1.8.5 and ggml (native code inside Whisper.net.Runtime)
-   By: The ggml authors
-   Source: https://github.com/ggml-org/whisper.cpp (commit f24588a272ae8e23280d9c220536437164e6ed28)
-   Licence: MIT
-   Purpose: The speech recognition engine that runs on the PC.
+2. NVIDIA Parakeet TDT 0.6B v2 model weights (encoder-model.int8.onnx, decoder_joint-model.int8.onnx, vocab.txt)
+   By: NVIDIA Corporation
+   Upstream source: https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2 (revision c00e38779b028d48624b08ab3d9909952db43901)
+   Pinned ONNX export: https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx (revision 0bbb45a3365852604aef28b538a8f066f4ccaa85)
+   Licence: Creative Commons Attribution 4.0 International (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)
+   Changes made: Upstream NeMo weights were exported to ONNX and dynamically quantised to INT8 for CPU execution.
+   Purpose: Fixed English speech recognition model.
 
-3. Whisper small.en model weights (ggml-small.en.bin)
-   By: OpenAI; GGML conversion by the whisper.cpp project
-   Source: https://github.com/openai/whisper and https://huggingface.co/ggerganov/whisper.cpp (revision 5359861c739e955e79d9a303bcbc70fb988958b1)
+3. onnx-asr ONNX export and NeMo 128-mel audio preprocessor (nemo128.onnx)
+   By: Ilya Stupakov (onnx-asr project)
+   Source: https://github.com/istupakov/onnx-asr and https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx
    Licence: MIT
-   Purpose: The fixed speech recognition model. The conversion to the GGML file format is covered by the whisper.cpp licence above.
+   Purpose: Log-mel spectrogram audio preprocessor graph and ONNX conversion recipe.
 
 4. NAudio.Core 2.2.1 and NAudio.WinMM 2.2.1
    By: Mark Heath and contributors
@@ -29,11 +34,11 @@ distributed under its own licence, reproduced in full further down.
    Licence: MIT
    Purpose: Microphone capture through the Windows waveIn API.
 
-5. Microsoft.Extensions.AI.Abstractions 10.2.0
+5. System.Numerics.Tensors 9.0.0
    By: Microsoft / .NET Foundation
-   Source: https://github.com/dotnet/extensions (commit 7c82ecb60925d76e53b65e290a33bef46f285cae)
+   Source: https://github.com/dotnet/runtime
    Licence: MIT
-   Purpose: Interface definitions required by Whisper.net; WinDictate does not use them and they contain no network code of their own.
+   Purpose: Tensor primitives required by Microsoft.ML.OnnxRuntime.Managed.
 
 6. .NET 10.0.15 runtime (Microsoft.NETCore.App)
    By: .NET Foundation and contributors
@@ -53,12 +58,12 @@ Required on the PC but NOT included in this package:
    software deployment route.
 
 ------------------------------------------------------------------------------
-1. Whisper.net 1.9.1 and Whisper.net.Runtime 1.9.1 - licence
+1. Microsoft.ML.OnnxRuntime 1.32.0 - licence
 ------------------------------------------------------------------------------
 
 MIT License
 
-Copyright (c) 2024 sandrohanea
+Copyright (c) Microsoft Corporation
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -79,38 +84,30 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ------------------------------------------------------------------------------
-2. whisper.cpp 1.8.5 and ggml (native code inside Whisper.net.Runtime) - licence
+2. NVIDIA Parakeet TDT 0.6B v2 model weights - licence (CC-BY-4.0)
+------------------------------------------------------------------------------
+
+Attribution: NVIDIA Parakeet TDT 0.6B v2 by NVIDIA Corporation
+(https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2).
+Licensed under Creative Commons Attribution 4.0 International (CC-BY-4.0):
+https://creativecommons.org/licenses/by/4.0/legalcode
+
+Changes made: The upstream NVIDIA NeMo checkpoint was exported to ONNX and
+dynamically quantised to INT8 for local CPU inference (encoder-model.int8.onnx,
+decoder_joint-model.int8.onnx, vocab.txt). NVIDIA does not endorse WinDictate
+or any use of this software.
+
+The complete Creative Commons Attribution 4.0 International legal code is
+included in 04-Compliance/LICENCES/NVIDIA-Parakeet-CC-BY-4.0-LICENCE.txt and
+04-Compliance/LICENCES/Model-LICENCE.txt.
+
+------------------------------------------------------------------------------
+3. onnx-asr ONNX export and nemo128.onnx preprocessor - licence
 ------------------------------------------------------------------------------
 
 MIT License
 
-Copyright (c) 2023-2026 The ggml authors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-------------------------------------------------------------------------------
-3. Whisper small.en model weights (ggml-small.en.bin) - licence
-------------------------------------------------------------------------------
-
-MIT License
-
-Copyright (c) 2022 OpenAI
+Copyright (c) 2025 Ilya Stupakov
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -143,12 +140,12 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------------
-5. Microsoft.Extensions.AI.Abstractions 10.2.0 - licence
+5. System.Numerics.Tensors 9.0.0 - licence
 ------------------------------------------------------------------------------
 
 The MIT License (MIT)
 
-Copyright (c) .NET Foundation. All rights reserved.
+Copyright (c) .NET Foundation and Contributors
 
 All rights reserved.
 

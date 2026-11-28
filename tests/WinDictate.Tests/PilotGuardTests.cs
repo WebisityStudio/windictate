@@ -113,9 +113,25 @@ public sealed class PilotGuardTests
         Assert.Equal(PilotModel.SizeBytes, model.GetProperty("sizeBytes").GetInt64());
         Assert.Equal(PilotModel.Sha256, model.GetProperty("sha256").GetString());
         Assert.Equal(PilotModel.Name, model.GetProperty("name").GetString());
-        string url = model.GetProperty("source").GetProperty("url").GetString()!;
-        Assert.Contains(model.GetProperty("source").GetProperty("revision").GetString()!, url); // pinned, not "main"
-        Assert.EndsWith("/" + PilotModel.FileName, url);
+
+        string revision = model.GetProperty("source").GetProperty("revision").GetString()!;
+        var files = model.GetProperty("files").EnumerateArray().ToArray();
+        Assert.Equal(PilotModel.Files.Count, files.Length);
+
+        long totalSize = 0;
+        for (int i = 0; i < PilotModel.Files.Count; i++)
+        {
+            PilotModelFile expected = PilotModel.Files[i];
+            JsonElement actual = files[i];
+            Assert.Equal(expected.FileName, actual.GetProperty("fileName").GetString());
+            Assert.Equal(expected.SizeBytes, actual.GetProperty("sizeBytes").GetInt64());
+            Assert.Equal(expected.Sha256, actual.GetProperty("sha256").GetString());
+            string url = actual.GetProperty("url").GetString()!;
+            Assert.Contains(revision, url); // pinned commit, never "main"
+            Assert.EndsWith("/" + expected.FileName, url);
+            totalSize += expected.SizeBytes;
+        }
+        Assert.Equal(PilotModel.SizeBytes, totalSize);
     }
 
     [Fact]

@@ -33,9 +33,9 @@ public class PilotPackageTests
             return;
         }
         var clock = Stopwatch.StartNew();
-        ModelCheck check = PilotModel.Verify(Path.Combine(runtime, "models", PilotModel.FileName));
-        Assert.Equal(ModelCheck.Ok, check);
-        Ui.Note("packaged-model", $"checked: {PilotModel.FileName} in the package passes the program's size and SHA-256 check ({clock.ElapsedMilliseconds} ms)");
+        ModelVerification check = PilotModel.VerifyDirectory(Path.Combine(runtime, "models"));
+        Assert.Equal(ModelCheck.Ok, check.Check);
+        Ui.Note("packaged-model", $"checked: all {PilotModel.Files.Count} files for {PilotModel.Name} in the package pass the program's size and SHA-256 check ({clock.ElapsedMilliseconds} ms)");
     }
 
     /// <summary>
@@ -52,17 +52,19 @@ public class PilotPackageTests
         }
 
         // The native engine this test loads must be the very files the package ships.
-        string mine = Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64");
-        string packaged = Path.Combine(runtime, "runtimes", "win-x64");
-        foreach (string dll in Directory.GetFiles(packaged, "*.dll"))
+        foreach (string dllName in new[] { "onnxruntime.dll", "onnxruntime_providers_shared.dll" })
         {
-            string copy = Path.Combine(mine, Path.GetFileName(dll));
-            Assert.True(File.Exists(copy), $"the test's own copy of {Path.GetFileName(dll)} is missing");
-            Assert.Equal(Hash(dll), Hash(copy));
+            string packaged = Path.Combine(runtime, dllName);
+            Assert.True(File.Exists(packaged), $"the package is missing {dllName}");
+            string mine = Path.Combine(AppContext.BaseDirectory, dllName);
+            if (!File.Exists(mine))
+                mine = Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", dllName);
+            Assert.True(File.Exists(mine), $"the test's own copy of {dllName} is missing");
+            Assert.Equal(Hash(packaged), Hash(mine));
         }
 
         var settings = new AppSettings();
-        using var transcriber = new Transcriber(Path.Combine(runtime, "models", PilotModel.FileName));
+        using var transcriber = new Transcriber(Path.Combine(runtime, "models"));
         var load = Stopwatch.StartNew();
         await transcriber.EnsureReadyAsync(null);
         load.Stop();
@@ -79,7 +81,7 @@ public class PilotPackageTests
         foreach (string word in new[] { "quarterly", "report", "finance", "Friday" })
             Assert.Contains(word, text, StringComparison.OrdinalIgnoreCase);
         Ui.Note("offline-transcription",
-            $"checked: the packaged engine and model transcribed {seconds:F1} s of synthesised speech correctly in {run.Elapsed.TotalSeconds:F1} s " +
+            $"checked: the packaged ONNX engine and {PilotModel.DisplayName} transcribed {seconds:F1} s of synthesised speech correctly in {run.Elapsed.TotalSeconds:F1} s " +
             $"(model check and load {load.Elapsed.TotalSeconds:F1} s, {Environment.ProcessorCount} logical processors). Transcript: \"{text.Trim()}\"");
     }
 

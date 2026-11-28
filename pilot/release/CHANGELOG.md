@@ -2,7 +2,14 @@
 
 ## {{VERSION}} (commit `{{COMMIT_SHORT}}`, built {{BUILD_DATE}})
 
-First restricted pilot build, based on the open-source WinDictate after its reliability work (see "Included from WinDictate" below).
+Restricted pilot build using **NVIDIA {{MODEL_DISPLAY_NAME}}** on **Microsoft ONNX Runtime 1.32.0** (CPU, telemetry disabled), alongside the Whisper `small.en` pilot build (`0.2.0`).
+
+### Changed in this Parakeet build
+
+- **Speech engine and model**: replaced `whisper.cpp` (`Whisper.net`) + Whisper `small.en` with **Microsoft ONNX Runtime 1.32.0** (MIT) + **NVIDIA Parakeet TDT 0.6B v2** (INT8 ONNX, CC-BY-4.0 weights, MIT `onnx-asr` conversion/preprocessor) for higher English accuracy, stronger punctuation and faster CPU latency on short dictations (no 30-second padding).
+- **Multi-file model verification**: all {{MODEL_FILE_COUNT}} pinned files (`nemo128.onnx`, `encoder-model.int8.onnx`, `decoder_joint-model.int8.onnx`, `vocab.txt`) have their size and SHA-256 checked at build time and at every start.
+- **Audio trimming & laptop CPU tuning**: leading and trailing silence are trimmed before recognition (preserving 200 ms padding), long recordings split cleanly at quiet pauses, and default CPU threads are capped to 2–6 for hybrid corporate laptops.
+- **Deterministic transcript tidying**: strips unambiguous hesitation fillers (`um`, `uh`, `er`, `erm`), collapses immediate accidental repeated function words, fixes sentence-start capitalisation, and applies `Custom words` deterministically (exact acronym casing and optional `heard=written` replacements).
 
 ### Removed for the pilot
 

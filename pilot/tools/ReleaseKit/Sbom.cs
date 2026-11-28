@@ -21,7 +21,7 @@ public sealed class Component
     public string Modified { get; init; } = "Unmodified";
     public string? Purl { get; init; }
     public string? PackageSha512 { get; init; }             // of the NuGet package, hex
-    public string? Sha256 { get; init; }                    // of the file itself (the model)
+    public string? Sha256 { get; init; }                    // of the primary file itself (the model)
     public List<string> Files { get; } = new();
     public string Ref => $"{Name}@{Version}";
 }
@@ -72,27 +72,35 @@ public static class Sbom
             }
         }
 
-        // The speech engine's native DLLs come from Whisper.net.Runtime, which deps.json does not list.
-        string whisperRuntimeVersion = LockedVersion(ctx.Root, "Whisper.net.Runtime");
-        var whisperRuntime = Package("Whisper.net.Runtime", whisperRuntimeVersion, null, packagesRoot);
-        components[whisperRuntime.Ref] = whisperRuntime;
-        components["whisper.cpp@1.8.5"] = new Component
+        ModelFileRecord prepRecord = ctx.Model.Files.First(f => f.FileName == "nemo128.onnx");
+        var parakeetWeights = new Component
         {
-            Name = "whisper.cpp (with ggml)", Version = "1.8.5 (commit f24588a272ae8e23280d9c220536437164e6ed28)",
-            Supplier = "The ggml authors", SourceUrl = "https://github.com/ggml-org/whisper.cpp", Licence = "MIT",
-            Purpose = "Native speech recognition engine, compiled into the Whisper.net.Runtime DLLs (whisper.dll, ggml-*.dll)",
-            Purl = "pkg:github/ggml-org/whisper.cpp@f24588a272ae8e23280d9c220536437164e6ed28",
-            Shipped = true, Scope = "Runtime (inside Whisper.net.Runtime)"
+            Name = $"NVIDIA Parakeet TDT 0.6B v2 ({ctx.Model.Name}, INT8 ONNX)",
+            Version = $"upstream {ctx.Model.UpstreamRevision[..12]} / ONNX {ctx.Model.Revision[..12]}",
+            Supplier = "NVIDIA (weights, CC-BY-4.0); onnx-asr / Ilya Stupakov (ONNX export and INT8 quantisation, MIT)",
+            SourceUrl = ctx.Model.Url,
+            Licence = "CC-BY-4.0",
+            Type = "machine-learning-model",
+            Modified = "Exported to ONNX and INT8-quantised from NVIDIA parakeet-tdt-0.6b-v2",
+            Purpose = "Fixed English speech recognition model (encoder, TDT decoder/joint and vocabulary), loaded only after every file's SHA-256 is checked",
+            Sha256 = ctx.Model.Sha256,
+            Purl = $"pkg:huggingface/nvidia/parakeet-tdt-0.6b-v2@{ctx.Model.UpstreamRevision}"
         };
+        components[parakeetWeights.Ref] = parakeetWeights;
 
-        var model = new Component
+        var preprocessor = new Component
         {
-            Name = $"Whisper {ctx.Model.Name} model ({ctx.Model.FileName})", Version = $"revision {ctx.Model.Revision}",
-            Supplier = "OpenAI (weights); whisper.cpp project (GGML conversion)", SourceUrl = ctx.Model.Url, Licence = "MIT",
-            Type = "machine-learning-model", Purpose = "Fixed English speech recognition model, loaded only after its SHA-256 is checked",
-            Sha256 = ctx.Model.Sha256, Purl = $"pkg:huggingface/ggerganov/whisper.cpp@{ctx.Model.Revision}"
+            Name = "onnx-asr NeMo 128-mel audio preprocessor (nemo128.onnx)",
+            Version = $"revision {ctx.Model.Revision[..12]}",
+            Supplier = "Ilya Stupakov (onnx-asr project)",
+            SourceUrl = prepRecord.Url,
+            Licence = "MIT",
+            Type = "machine-learning-model",
+            Purpose = "128-bin log-mel spectrogram audio feature extractor for Parakeet TDT, verified by SHA-256 before loading",
+            Sha256 = prepRecord.Sha256,
+            Purl = $"pkg:huggingface/istupakov/parakeet-tdt-0.6b-v2-onnx@{ctx.Model.Revision}"
         };
-        components[model.Ref] = model;
+        components[preprocessor.Ref] = preprocessor;
 
         // Assign every shipped file to exactly one component.
         var unassigned = new List<string>();
@@ -100,8 +108,8 @@ public static class Sbom
         {
             string name = Path.GetFileName(file);
             Component? c =
-                file.StartsWith("models/", StringComparison.Ordinal) ? model :
-                file.StartsWith("runtimes/win-x64/", StringComparison.Ordinal) ? whisperRuntime :
+                file.Equals("models/nemo128.onnx", StringComparison.Ordinal) ? preprocessor :
+                file.StartsWith("models/", StringComparison.Ordinal) ? parakeetWeights :
                 name.StartsWith("WinDictate.", StringComparison.Ordinal) || name is "LICENSE.txt" or "THIRD-PARTY-NOTICES.txt" ? app :
                 owner.GetValueOrDefault(name);
             if (c == null) unassigned.Add(file);
@@ -128,7 +136,7 @@ public static class Sbom
         {
             Name = "Microsoft Visual C++ 2015-2022 Redistributable (x64)", Version = "14.x (latest supported)", Supplier = "Microsoft",
             SourceUrl = "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist", Licence = "Microsoft Software License Terms",
-            Type = "framework", Purpose = "C/C++ runtime the speech engine's native DLLs load (vcruntime140, vcruntime140_1, msvcp140, vcomp140)",
+            Type = "framework", Purpose = "C/C++ runtime onnxruntime.dll loads (vcruntime140, vcruntime140_1, msvcp140)",
             Shipped = false, Scope = "Prerequisite (not included; install through the approved software route)"
         };
         foreach (var (id, version) in TestPackages(ctx.Root))
@@ -175,7 +183,8 @@ public static class Sbom
             XElement? licenceElement = meta?.Elements().FirstOrDefault(e => e.Name.LocalName == "license");
             licence = licenceElement?.Attribute("type")?.Value == "expression" ? licenceElement.Value.Trim()
                     : licenceElement != null ? "MIT (licence file in package)" : "UNKNOWN";
-            if (id.StartsWith("Whisper.net", StringComparison.Ordinal) && licence.StartsWith("MIT", StringComparison.Ordinal)) licence = "MIT";
+            if (id.StartsWith("Microsoft.ML.OnnxRuntime", StringComparison.Ordinal) && licence.StartsWith("MIT", StringComparison.Ordinal))
+                licence = "MIT";
             XElement? repo = meta?.Elements().FirstOrDefault(e => e.Name.LocalName == "repository");
             url = repo?.Attribute("url")?.Value is { Length: > 0 } repoUrl
                 ? repoUrl + (repo.Attribute("commit")?.Value is { Length: > 0 } c ? $" (commit {c})" : "")
@@ -199,12 +208,12 @@ public static class Sbom
 
     private static string PurposeOf(string id, string description) => id switch
     {
-        "Whisper.net" => "Managed bindings to whisper.cpp (WinDictate never uses its model downloader)",
-        "Whisper.net.Runtime" => "Native whisper.cpp speech engine for win-x64 (CPU, AVX2)",
-        "Whisper.net.Runtime.Metal" => "macOS GPU build of the speech engine; a dependency of Whisper.net.Runtime with no Windows files",
+        "Microsoft.ML.OnnxRuntime" => "Native Microsoft ONNX Runtime CPU inference engine for win-x64 (onnxruntime.dll, telemetry disabled)",
+        "Microsoft.ML.OnnxRuntime.Managed" => "Managed .NET bindings to Microsoft ONNX Runtime",
+        "System.Numerics.Tensors" => "Tensor primitives required by Microsoft.ML.OnnxRuntime.Managed",
+        "System.Memory" => "Span/Memory compatibility package referenced by Microsoft.ML.OnnxRuntime.Managed (built into .NET 10, no file shipped)",
         "NAudio.Core" => "Audio formats and the in-memory WAV writer",
         "NAudio.WinMM" => "Microphone capture through the Windows waveIn API",
-        "Microsoft.Extensions.AI.Abstractions" => "Interface definitions required by Whisper.net; not used by WinDictate",
         _ => description.Length > 140 ? description[..137] + "..." : description
     };
 
@@ -227,10 +236,6 @@ public static class Sbom
                     yield return (package.Name, resolved.GetString()!);
     }
 
-    private static string LockedVersion(string root, string id) =>
-        LockedPackages(root).FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)).Version
-        ?? throw new ReleaseException($"{id} is not in src/WinDictate/packages.lock.json.");
-
     /// <summary>The test projects' direct packages (build-only).</summary>
     private static IEnumerable<(string Id, string Version)> TestPackages(string root)
     {
@@ -241,7 +246,7 @@ public static class Sbom
             foreach (var framework in doc.RootElement.GetProperty("dependencies").EnumerateObject())
                 foreach (var package in framework.Value.EnumerateObject())
                     if (package.Value.GetProperty("type").GetString() == "Direct" &&
-                        !package.Name.StartsWith("Whisper.net", StringComparison.Ordinal) &&
+                        !package.Name.StartsWith("Microsoft.ML.OnnxRuntime", StringComparison.Ordinal) &&
                         seen.Add(package.Name))
                         yield return (package.Name, package.Value.GetProperty("resolved").GetString()!);
         }
@@ -295,9 +300,16 @@ public static class Sbom
             ["description"] = c.Purpose,
             ["scope"] = c.Shipped ? "required" : "excluded"
         };
-        o["licenses"] = c.Licence.StartsWith("MIT", StringComparison.Ordinal)
-            ? new JsonArray(new JsonObject { ["license"] = new JsonObject { ["id"] = "MIT" } })
-            : new JsonArray(new JsonObject { ["license"] = new JsonObject { ["name"] = c.Licence } });
+        o["licenses"] = c.Licence switch
+        {
+            var l when l.StartsWith("MIT", StringComparison.Ordinal) =>
+                new JsonArray(new JsonObject { ["license"] = new JsonObject { ["id"] = "MIT" } }),
+            "CC-BY-4.0" =>
+                new JsonArray(new JsonObject { ["license"] = new JsonObject { ["id"] = "CC-BY-4.0" } }),
+            "Apache-2.0" =>
+                new JsonArray(new JsonObject { ["license"] = new JsonObject { ["id"] = "Apache-2.0" } }),
+            _ => new JsonArray(new JsonObject { ["license"] = new JsonObject { ["name"] = c.Licence } })
+        };
         if (c.Purl != null) o["purl"] = c.Purl;
         var hashes = new JsonArray();
         if (c.PackageSha512 != null) hashes.Add(new JsonObject { ["alg"] = "SHA-512", ["content"] = c.PackageSha512 });

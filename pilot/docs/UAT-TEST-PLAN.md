@@ -14,7 +14,7 @@ Tester: ______________________  Date: ____________  Laptop model and Windows bui
 | INS-2 | Install for the current user *(automated)* | Run `Install-WinDictate.ps1` from `01-Runtime` | "Checked N program files"; installed to `%LOCALAPPDATA%\Programs\WinDictate Restricted Pilot`; Start Menu shortcut present; no start-up entry (Task Manager > Startup apps does not list it) | |
 | INS-3 | First launch and pilot notice | Start from the Start Menu | The notice appears with the exact pilot text; **Exit WinDictate** quits without starting; on the next start **I understand** starts it; the tray tooltip shows "Ready" within about 10 s | |
 | INS-4 | Microphone permission | Settings > Privacy & security > Microphone: desktop apps off, then dictate; then turn it on | Off: a microphone message or "Didn't catch that" (Windows supplies silence); nothing inserted. On: dictation works | |
-| INS-5 | About | Tray > About… | Version {{VERSION}}, build date, commit `{{COMMIT_SHORT}}…`, model `{{MODEL_FILE}}` with "checksum verified", history and AI cleanup "Disabled", network "Not used"; Licence and Third-party notices open locally | |
+| INS-5 | About | Tray > About… | Version {{VERSION}}, build date, commit `{{COMMIT_SHORT}}…`, model `{{MODEL_DISPLAY_NAME}}` with "checksum verified", history and AI cleanup "Disabled", network "Not used"; Licence and Third-party notices open locally | |
 
 ## Hotkey and indicator
 

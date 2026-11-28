@@ -8,7 +8,7 @@ WinDictate Restricted Pilot {{VERSION}}. The program folder `01-Runtime/win-x64`
 |---|---|
 | Windows 11 x64 | `winver` |
 | Processor supports AVX2 and FMA | WinDictate checks at start-up and shows "This PC's processor is not supported" if not. In advance: any Intel Core processor from 4th generation (2013) on, or AMD from 2015 on |
-| Microsoft Visual C++ 2015-2022 Redistributable (x64) | Settings > Apps > Installed apps, search "Visual C++ 2015-2022". If missing, deploy it through the approved software route. WinDictate names any missing file at start-up (`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`, `vcomp140.dll`) |
+| Microsoft Visual C++ 2015-2022 Redistributable (x64) | Settings > Apps > Installed apps, search "Visual C++ 2015-2022". If missing, deploy it through the approved software route. WinDictate names any missing file at start-up (`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`) |
 | Microphone access for desktop apps | Settings > Privacy & security > Microphone: "Microphone access" and "Let desktop apps access your microphone" on |
 | Package integrity | See "Verify the package" in `START-HERE.md` |
 
@@ -46,7 +46,7 @@ For all users of the PC, run as administrator with `-AllUsers`. The destination 
 | What | Where |
 |---|---|
 | Program and libraries | Destination folder (read-only for the user is fine) |
-| Speech model | `<destination>\models\{{MODEL_FILE}}` ({{MODEL_SIZE}} bytes, SHA-256 `{{MODEL_SHA256}}`), checked at every start |
+| Speech model | `<destination>\models\` ({{MODEL_FILE_COUNT}} pinned files, {{MODEL_SIZE}} bytes total; encoder `{{MODEL_FILE}}` SHA-256 `{{MODEL_SHA256}}`), every file checked at every start |
 | Settings | `%LOCALAPPDATA%\WinDictate\settings.json`: shortcut, indicator style, microphone choice, insertion method, custom words, and whether the pilot notice was acknowledged. No dictated content |
 | Log | `%LOCALAPPDATA%\WinDictate\windictate.log` (one older copy kept as `.old` after 1 MB). Operational events only; see `DATA-FLOW-AND-PRIVACY.md` |
 

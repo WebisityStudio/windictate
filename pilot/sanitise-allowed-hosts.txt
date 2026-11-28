@@ -15,5 +15,6 @@ www.nuget.org
 nuget.org
 licenses.nuget.org
 opensource.org
+creativecommons.org
 spdx.org
 cyclonedx.org

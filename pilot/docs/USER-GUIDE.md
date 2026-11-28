@@ -21,7 +21,7 @@ Each dictation can be up to 5 minutes long. You can start the next dictation whi
 
 - Names, amounts, account numbers, dates and acronyms are the most likely to be wrong. Read them carefully.
 - Punctuation is added automatically and may need adjusting.
-- **Custom words** (Settings > Advanced) can help with product names and acronyms you use often. Do not put client names there.
+- **Custom words** (Settings > Advanced) can fix capitalisation of acronyms (e.g. `GDPR, KYC`) or apply exact `heard=written` replacements after recognition. Do not put client names there.
 
 ## What the messages mean
 

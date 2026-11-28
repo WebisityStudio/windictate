@@ -10,12 +10,13 @@ public class TranscriberTests
     [Fact]
     public async Task MissingModel_IsReportedClearly_AndNothingIsDownloaded()
     {
-        string missing = Path.Combine(Path.GetTempPath(), "WinDictate.Tests", Guid.NewGuid().ToString("N"), PilotModel.FileName);
-        using var transcriber = new Transcriber(missing);
+        string missingDir = Path.Combine(Path.GetTempPath(), "WinDictate.Tests", Guid.NewGuid().ToString("N"));
+        using var transcriber = new Transcriber(missingDir);
         var problem = await Assert.ThrowsAsync<ModelUnavailableException>(() => transcriber.EnsureReadyAsync(null));
         Assert.Equal(ModelCheck.Missing, problem.Check);
+        Assert.Equal(PilotModel.Files[0].FileName, problem.FailedFile);
         Assert.False(transcriber.IsReady);
-        Assert.False(Directory.Exists(Path.GetDirectoryName(missing)), "nothing may be created or downloaded");
+        Assert.False(Directory.Exists(missingDir), "nothing may be created or downloaded");
     }
 
     [Fact]
@@ -23,11 +24,12 @@ public class TranscriberTests
     {
         string dir = Path.Combine(Path.GetTempPath(), "WinDictate.Tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
-        string path = Path.Combine(dir, PilotModel.FileName);
         try
         {
-            await File.WriteAllTextAsync(path, "not a model");
-            using var transcriber = new Transcriber(path);
+            foreach (PilotModelFile file in PilotModel.Files)
+                await File.WriteAllTextAsync(Path.Combine(dir, file.FileName), "not a model");
+
+            using var transcriber = new Transcriber(dir);
             var problem = await Assert.ThrowsAsync<ModelUnavailableException>(() => transcriber.EnsureReadyAsync(null));
             Assert.Equal(ModelCheck.WrongSize, problem.Check);
             Assert.Contains("checksum", problem.Message);

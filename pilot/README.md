@@ -1,6 +1,6 @@
 # pilot/: the restricted pilot release
 
-This folder turns the `restricted-pilot-build` branch into the frozen submission package described by the pilot build brief: `WinDictate-Restricted-Pilot-<version>-Submission.zip`.
+This folder turns the `restricted-pilot-parakeet` branch into the frozen submission package described by the pilot build brief: `WinDictate-Restricted-Pilot-<version>-Submission.zip`.
 
 | Path | What |
 |---|---|

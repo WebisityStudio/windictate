@@ -14,7 +14,7 @@ This restricted build is for a controlled workplace pilot: post-event dictation 
 | Processor | AVX, AVX2 and FMA instructions (Intel processors since 2013 and AMD since 2015, approximately). WinDictate checks this at start-up and explains if the PC is not supported |
 | Runtime prerequisite | Microsoft Visual C++ 2015-2022 Redistributable (x64), **not included**; usually already present, otherwise deployed by IT. WinDictate checks for it at start-up and names any missing file |
 | .NET | Not needed: the .NET {{RUNTIME_VERSION}} runtime is included in the program folder |
-| Memory | About 1 GB free while a dictation is being recognised |
+| Memory | About 1.5 GB free while a dictation is being recognised |
 | Disk | About {{RUNTIME_SIZE_MB}} MB for the program folder (including the {{MODEL_SIZE_MB}} MB model) |
 | Microphone | Any Windows input device; Windows' microphone privacy setting must allow desktop apps |
 | Administrator rights | Not needed to run, or to install for the current user |

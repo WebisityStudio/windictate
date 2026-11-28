@@ -24,7 +24,7 @@
 .PARAMETER Output
     Folder to write the package to (outside the repository).
 .PARAMETER Model
-    Path to an already downloaded ggml-small.en.bin (checked against the pinned hash).
+    Folder containing already-downloaded pinned Parakeet model files (checked against their pinned hashes).
 .PARAMETER DenyFile
     Text file with private terms (one per line, for example an organisation's name)
     that must not appear anywhere in the package. Never commit this file.

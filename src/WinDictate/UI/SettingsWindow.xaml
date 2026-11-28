@@ -295,7 +295,7 @@
                                 ToolTip="Listens for a few seconds. Nothing is recorded or kept."/>
                     </StackPanel>
                 </HeaderedContentControl>
-                <HeaderedContentControl x:Name="SpeechRow" Style="{StaticResource Row}" Header="Speech recognition" Tag="On this PC only, English (small.en model)">
+                <HeaderedContentControl x:Name="SpeechRow" Style="{StaticResource Row}" Header="Speech recognition" Tag="On this PC only, English (Parakeet TDT 0.6B v2)">
                     <TextBlock Style="{StaticResource Fixed}" Text="Fixed"/>
                 </HeaderedContentControl>
 
@@ -336,7 +336,7 @@
                     <HeaderedContentControl Style="{StaticResource Row}" Header="Microphone to use" Tag="System default follows Windows, for example when a headset is plugged in">
                         <ComboBox x:Name="MicBox" Width="236" AutomationProperties.Name="Microphone to use"/>
                     </HeaderedContentControl>
-                    <HeaderedContentControl Style="{StaticResource Row}" Header="Custom words" Tag="Names and acronyms to listen for, separated by commas"/>
+                    <HeaderedContentControl Style="{StaticResource Row}" Header="Custom words" Tag="Capitalisation or heard=written replacements, separated by commas"/>
                     <TextBox x:Name="VocabBox" TextWrapping="Wrap" Margin="0,0,0,12" AutomationProperties.Name="Custom words"/>
                     <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="0,11,0,0" Margin="0,8,0,0">
                         <Grid>

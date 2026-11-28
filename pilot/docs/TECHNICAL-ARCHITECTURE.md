@@ -10,8 +10,8 @@ Keyboard (Ctrl+Alt held)
   -> hotkey state machine: start / end / cancel a session
 Microphone
   -> in-memory audio buffer (16 kHz mono, 16-bit), while the shortcut is held
-  -> local Whisper runtime (whisper.cpp) and the fixed, checksum-verified model
-  -> transcript in application memory (audio buffer overwritten)
+  -> silence trim + local Microsoft ONNX Runtime (telemetry disabled) and the fixed, checksum-verified Parakeet TDT 0.6B v2 model
+  -> deterministic text tidy in application memory (audio buffers overwritten)
   -> verified insertion into the window and field where the dictation started
   -> user review in the destination application
   -> transient data disposed: clipboard put back, last dictation forgotten after 2 minutes
@@ -24,8 +24,8 @@ There is no server component and no network path. Everything runs in one per-use
 | Component | Technology | Role |
 |---|---|---|
 | WinDictate | C#, .NET {{RUNTIME_VERSION}}, WPF and Windows Forms (tray icon) | The application: hotkey, recording, queue, insertion, indicator, settings |
-| Speech engine | whisper.cpp 1.8.5 via Whisper.net 1.9.1 (native DLLs `whisper.dll`, `ggml-*.dll`, CPU with AVX2) | Speech-to-text on the CPU |
-| Speech model | `{{MODEL_FILE}}`, Whisper {{MODEL_NAME}} (English), GGML format | Fixed model, verified by SHA-256 before loading |
+| Speech engine | Microsoft ONNX Runtime 1.32.0 (`Microsoft.ML.OnnxRuntime`, native `onnxruntime.dll` and `onnxruntime_providers_shared.dll`, CPU, telemetry disabled) | Speech-to-text on the CPU |
+| Speech model | {{MODEL_DISPLAY_NAME}} (`{{MODEL_FILE_COUNT}}` files in `models/`, INT8 ONNX format) | Fixed model bundle, every file verified by SHA-256 before loading |
 | Audio capture | NAudio 2.2.1 (`NAudio.WinMM`), Windows waveIn API | Microphone input |
 | .NET runtime | Self-contained, bundled | No separate .NET installation needed |
 | C/C++ runtime | Microsoft Visual C++ 2015-2022 (x64), installed separately | Needed by the native speech engine |

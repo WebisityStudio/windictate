@@ -119,7 +119,7 @@ public class AppSmokeTests
             string everything = string.Join(" | ", LogicalText(window));
             foreach (string absent in new[] { "AI cleanup", "API key", "Start with Windows", "Speech quality", "Save a history", "Keep the text on the clipboard" })
                 Assert.DoesNotContain(absent, everything);
-            foreach (string shown in new[] { "PRIVACY (FIXED IN THIS PILOT)", "Not used", "Restored", "small.en" })
+            foreach (string shown in new[] { "PRIVACY (FIXED IN THIS PILOT)", "Not used", "Restored", "Parakeet" })
                 Assert.Contains(shown, everything);
 
             // A 14-inch laptop at 150% scaling leaves about 650 units of height: the everyday page must fit without scrolling.
@@ -179,7 +179,7 @@ public class AppSmokeTests
             Ui.Pump(500);
             string text = string.Join(" | ", LogicalText(about));
             Assert.Contains(BuildInfo.Version, text);
-            Assert.Contains(PilotModel.FileName, text);
+            Assert.Contains(PilotModel.DisplayName, text);
             Assert.Contains(PilotModel.ShortHash, text);
             Assert.Contains("checksum verified", text);
             Assert.Contains("Disabled: not available in this build", text); // transcript history
