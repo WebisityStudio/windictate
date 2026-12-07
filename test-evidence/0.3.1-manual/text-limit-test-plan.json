@@ -1,0 +1,15 @@
+{
+  "check": "BROWSER-LIMIT",
+  "prepared_utc": "2026-12-07T20:30:58.402184+00:00",
+  "status": "Not tested",
+  "fixture": "text-limit-test.html",
+  "fixture_sha256": "26b95b7ddff6fd67b93f886dd08be5cdf46e78db93d28ce8f3c83688a3a770f0",
+  "application": "Microsoft Edge",
+  "limit_characters": 15,
+  "reference": "The orange kite crossed the quiet garden before noon.",
+  "configured_insertion": "paste",
+  "indicator": "glow",
+  "shortcut": "Ctrl+Alt",
+  "method": "Physical dictation into an empty HTML input maxlength=15; operator then uses tray Copy last dictation and Ctrl+V into an unrestricted textarea before any new dictation. Page saves both values and local input-event metadata. Operator reports app warnings separately.",
+  "scope": "Browser length-limit and full-text recovery only; no claim about other apps or field types."
+}

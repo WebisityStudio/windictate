@@ -1,0 +1,12 @@
+{
+  "trial": "CLIPBOARD-PASTE",
+  "checked_utc": "2026-12-07T20:01:11.969+00:00",
+  "changed_test_documents": [
+    "long-retry/WD031-N10.txt"
+  ],
+  "scope": "only the designated fictional Notepad fixture files",
+  "previous_bytes": 1456,
+  "preserved_previous_content": true,
+  "inserted_saved_bytes": 38,
+  "saved_delta_sha256": "30f4219fb7ce01db2d3638c334b8f255ec0b0131e396832ef4d7ee331e6ce563"
+}

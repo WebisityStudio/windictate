@@ -1,0 +1,62 @@
+2026-12-07 19:24:43 [INFO ] WinDictate Restricted Pilot 0.3.1 (commit 982236edaece) starting on Microsoft Windows NT 10.0.26300.0, 12 logical processors
+2026-12-07 19:24:43 [INFO ] Ready. Hotkey = Ctrl+Alt, hook installed
+2026-12-07 19:24:47 [INFO ] Loaded model parakeet-tdt-0.6b-v2 (4 files, encoder SHA-256 3e0581fda6ab…, 6 threads, verified)
+2026-12-07 19:26:21 [INFO ] Dictated 0.8s of audio into 1 words [additional details withheld]
+2026-12-07 19:26:39 [INFO ] Dictated 4.5s of audio into 11 words [additional details withheld]
+2026-12-07 19:27:01 [INFO ] Dictated 7.7s of audio into 21 words [additional details withheld]
+2026-12-07 19:29:44 [INFO ] Dictated 35.1s of audio into 45 words [additional details withheld]
+2026-12-07 19:29:51 [INFO ] [operational entry withheld by allowlist]
+2026-12-07 19:30:21 [INFO ] Dictated 1.8s of audio into 4 words [additional details withheld]
+2026-12-07 19:30:57 [INFO ] Dictated 10.6s of audio into 23 words [additional details withheld]
+2026-12-07 19:31:59 [INFO ] [operational entry withheld by allowlist]
+2026-12-07 19:32:10 [INFO ] Dictated 5.8s of audio into 11 words
+2026-12-07 19:32:58 [INFO ] Dictated 2.9s of audio into 7 words
+2026-12-07 19:33:04 [INFO ] Dictated 2.3s of audio into 7 words
+2026-12-07 19:35:35 [INFO ] Dictated 72.9s of audio into 153 words
+2026-12-07 19:36:56 [INFO ] Dictated 5.9s of audio into 17 words
+2026-12-07 19:39:22 [WARN ] [operational entry withheld by allowlist]
+2026-12-07 19:41:53 [INFO ] Dictated 3.8s of audio into 3 words
+2026-12-07 19:42:07 [INFO ] [operational entry withheld by allowlist]
+2026-12-07 19:42:26 [INFO ] Dictated 13.8s of audio into 28 words
+2026-12-07 19:44:13 [INFO ] Dictated 3.5s of audio into 4 words
+2026-12-07 19:45:07 [INFO ] Dictated 0.5s of audio into 3 words
+2026-12-07 19:45:34 [WARN ] [operational entry withheld by allowlist]
+2026-12-07 19:45:45 [WARN ] [operational entry withheld by allowlist]
+2026-12-07 19:45:59 [WARN ] [operational entry withheld by allowlist]
+2026-12-07 19:46:07 [INFO ] Dictated 2.1s of audio into 3 words
+2026-12-07 19:47:16 [WARN ] [operational entry withheld by allowlist]
+2026-12-07 19:47:24 [INFO ] Dictated 3.5s of audio into 11 words
+2026-12-07 19:47:48 [INFO ] Dictated 4.6s of audio into 10 words
+2026-12-07 19:47:59 [WARN ] [operational entry withheld by allowlist]
+2026-12-07 19:48:31 [WARN ] [operational entry withheld by allowlist]
+2026-12-07 19:48:39 [INFO ] Dictated 2.9s of audio into 6 words
+2026-12-07 19:49:26 [INFO ] Dictated 3.9s of audio into 12 words
+2026-12-07 19:49:48 [INFO ] Dictated 0.5s of audio into 1 words
+2026-12-07 19:49:55 [WARN ] Modifier keys stayed held after a dictation: keeping it on the clipboard instead of inserting
+2026-12-07 19:49:55 [WARN ] [operational entry withheld by allowlist]
+2026-12-07 19:50:15 [INFO ] Dictated 6.8s of audio into 21 words
+2026-12-07 19:53:15 [INFO ] [operational entry withheld by allowlist]
+2026-12-07 19:53:39 [INFO ] Dictated 5.8s of audio into 8 words
+2026-12-07 19:54:54 [INFO ] Dictated 4.3s of audio into 8 words
+2026-12-07 19:59:23 [INFO ] [operational entry withheld by allowlist]
+2026-12-07 20:00:36 [INFO ] Dictated 8.2s of audio into 6 words [additional details withheld]
+2026-12-07 20:07:03 [INFO ] Shutting down
+2026-12-07 20:07:19 [INFO ] WinDictate Restricted Pilot 0.3.1 (commit 982236edaece) starting on Microsoft Windows NT 10.0.26300.0, 12 logical processors
+2026-12-07 20:07:20 [INFO ] Ready. Hotkey = Ctrl+Alt, hook installed
+2026-12-07 20:07:23 [INFO ] Loaded model parakeet-tdt-0.6b-v2 (4 files, encoder SHA-256 3e0581fda6ab…, 6 threads, verified)
+2026-12-07 20:07:46 [INFO ] Dictated 4.6s of audio into 9 words [additional details withheld]
+2026-12-07 20:10:22 [INFO ] Dictated 5.1s of audio into 7 words [additional details withheld]
+2026-12-07 20:13:02 [INFO ] Dictated 3.8s of audio into 6 words
+2026-12-07 20:13:40 [INFO ] Dictated 3.0s of audio into 3 words
+2026-12-07 20:14:17 [INFO ] Dictated 2.9s of audio into 3 words
+2026-12-07 20:17:33 [INFO ] Dictated 4.1s of audio into 6 words [additional details withheld]
+2026-12-07 20:19:21 [INFO ] Dictated 6.2s of audio into 7 words [additional details withheld]
+2026-12-07 20:21:22 [INFO ] Dictated 2.9s of audio into 7 words [additional details withheld]
+2026-12-07 20:21:44 [INFO ] Dictated 2.6s of audio into 6 words [additional details withheld]
+2026-12-07 20:21:52 [INFO ] Dictated 2.7s of audio into 7 words [additional details withheld]
+2026-12-07 20:22:11 [INFO ] Dictated 4.5s of audio into 11 words [additional details withheld]
+2026-12-07 20:22:18 [INFO ] Dictated 3.0s of audio into 6 words [additional details withheld]
+2026-12-07 20:31:20 [INFO ] Dictated 4.1s of audio into 9 words [additional details withheld]
+2026-12-07 20:31:41 [INFO ] Dictated 4.9s of audio into 9 words [additional details withheld]
+2026-12-07 20:32:57 [INFO ] Exit requested (--exit)
+2026-12-07 20:32:57 [INFO ] Shutting down

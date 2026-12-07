@@ -1,0 +1,13 @@
+{
+  "trial": "N10-retry",
+  "reference_words": 235,
+  "saved_words": 217,
+  "operator_spoken_deviation": "Operator reported saying leaflet and then correcting it aloud to left.",
+  "wer_basis": "Raw printed-reference comparison only. Mixed speaker deviations and recognition differences. No recording or verbatim spoken reference exists for attribution.",
+  "hold_seconds": 104.741,
+  "first_edit_latency": "Not measured; continuous target observation lost after release.",
+  "app_evidence": "App logged clipboard fallback for 217 words.",
+  "coordinator_interference": "The observed key-down preceded the recorded retry step start by about 2.7 seconds. A reading window and a fresh test tab were being opened near the start of the hold. Operator account of final delivery is recorded separately.",
+  "operator_delivery": "Operator confirmed pressing Ctrl+V. They thought focus might have moved and were unsure.",
+  "measured_reference_comparison": "36 word edits / 235 printed reference words (15.32%). This includes spoken deviations and cannot be assigned entirely to recognition."
+}

@@ -1,0 +1,4 @@
+{
+  "N10-retry": "First 1,193 bytes of the saved retry document. This is the length observed immediately after the long test, before the later append. The prefix reproduces the original 217 words and 36 printed-reference differences; an earlier byte-level original hash was not captured.",
+  "N03": "The operator saved the sentence in the same Notepad retry document. The designated separate fixture remained empty. Compared the suffix after the preceding recorded 1,193-byte boundary. The observer saw a 155-character insertion while the N10 tab was active during N03."
+}

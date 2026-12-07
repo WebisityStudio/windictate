@@ -1,0 +1,16 @@
+trial,check_ids,fictional_reference
+N01,H-1 V-06 V-08 V-09,Please send the quarterly report to the blue team by Friday.
+N02,T-1,Please call Test User at Example Company Ltd about the invoice for one thousand five hundred pounds due on the twelfth of March.
+N03,T-2 I-1,"The blue folder contains seven pages. Please check the first page for the date, read the final total aloud, and put the folder beside the small green box."
+N04,T-3 first,The first parcel has a silver ribbon.
+N05,T-3 second,The second parcel has a yellow ribbon.
+N06,V-09 type,The new notebook contains six green circles and three blue squares.
+N07,V-09 formatted clipboard,The small copper bell rang twice before the garden gate opened.
+N08,T-1 amounts,Example Company owes forty two pounds and sixty pence for order seven zero three.
+N09,L-1 distinctive phrase,The apricot telescope stood beside the violet teapot.
+N10,T-5 longer than 90 seconds,"At the pretend stationery shop, the first task on Monday was to count the paper on each shelf. The blue shelf held twelve packets, the green shelf held eight packets, and the yellow shelf held one empty box. A note on the door asked every visitor to write the date beside the order number. Test User opened the sample ledger and read the first entry aloud. It described three white envelopes and a small drawing of a lighthouse. The second entry described a wooden ruler, four pencils and a roll of green ribbon. Nothing in the ledger belonged to a real customer. At noon the imaginary shopkeeper carried the boxes across the room and set them beside the window. The smallest box went on the left and the largest box went on the right. A silver bell rang twice when the clock reached twelve. In the afternoon a second count showed the same total as the morning count. The shopkeeper closed the blue folder, checked the number on the final page and put a small star beside the date. Before switching off the light, the shopkeeper read one final sentence from the practice card. The red boat will arrive at the old wooden bridge on the twelfth of March. It will carry seven empty baskets, two jars of paint and a single yellow flag. The gate will stay open until every basket has been counted."
+N11,T-4 disconnected restart,The orange kite crossed the quiet garden before noon.
+N12,V-09 busy editor,Six paper boats floated under the wooden bridge.
+OFFLINE,T-4 V-06 V-16,The orange kite crossed the quiet garden before noon.
+CLIPBOARD-PASTE,V-12,The blue folder contains seven pages.
+COPY-LAST,C-7,The silver boat carried four empty baskets.

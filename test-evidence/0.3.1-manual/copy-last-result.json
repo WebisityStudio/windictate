@@ -1,0 +1,8 @@
+{
+  "recorded_utc": "2026-12-07T20:12:21.835572+00:00",
+  "check": "C-7",
+  "operator_observation": "Copy last dictation pasted the expected silver-boat sentence. Operator reported undoing the duplicate and saving.",
+  "timing_observation": "A 44-character automatic edit was observed in the test Notepad window 329.3 ms after final modifier release.",
+  "saved_file_check": "No net saved-file difference against the pre-trial fixture snapshot was present at collection. Word accuracy is not scored from this trial.",
+  "result_scope": "Copy-last functionality confirmed by operator. The two-minute menu expiry has not been checked."
+}

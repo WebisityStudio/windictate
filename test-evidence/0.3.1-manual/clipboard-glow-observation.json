@@ -1,0 +1,11 @@
+{
+  "check": "N09-retry",
+  "recorded_utc": "2026-12-07T19:56:23.280782+00:00",
+  "operator_report": "Edge glow appeared, spoken words inserted, file saved. The operator repeated the test and confirmed Ctrl+V pasted folder. Ctrl+Z also worked.",
+  "configured_insertion_mode_observed_after_test": "type",
+  "configured_indicator_observed_after_test": "glow",
+  "interpretation": "The clipboard marker survived this Type-mode test. Paste-mode restoration has not yet been demonstrated in this session.",
+  "saved_exact_phrase_occurrences": 2,
+  "accuracy_limitation": "Other edits changed the existing document prefix. The new transcript cannot be isolated through an unchanged-prefix comparison. Full-document word-error scoring would not identify this trial reliably.",
+  "timing_observations": "Two N09-labelled 54-character edits, at 288.6 ms and 246.8 ms after final modifier release. Operator reported repeating the test."
+}

@@ -1,0 +1,16 @@
+{
+  "checked_utc": "2026-12-07T20:33:15.2340197Z",
+  "app_path_files_observed": [
+    "settings.json",
+    "windictate.log"
+  ],
+  "other_files_in_app_data": 0,
+  "subdirectories_in_app_data": 0,
+  "target_processes_remaining": 0,
+  "physical_adapters_up": 1,
+  "default_routes_on_up_interfaces": 1,
+  "original_preferences_byte_hash_restored": true,
+  "shortcut": "Ctrl+Alt",
+  "insertion": "paste",
+  "indicator": "glow"
+}

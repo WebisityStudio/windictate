@@ -1,0 +1,18 @@
+{
+  "method": "file metadata snapshots; sizes and modification times; paths privately keyed; no contents",
+  "phase": "after",
+  "start_utc": "2026-12-07T20:33:03.045+00:00",
+  "end_utc": "2026-12-07T20:34:44.432+00:00",
+  "files": 1230858,
+  "unreadable_entries": 0,
+  "reparse_points_skipped": 1742,
+  "roots": [
+    "install",
+    "app_data",
+    "temp",
+    "local",
+    "roaming",
+    "profile"
+  ],
+  "excluded": "test harness and evidence directories"
+}

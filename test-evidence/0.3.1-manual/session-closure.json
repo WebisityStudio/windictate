@@ -1,0 +1,41 @@
+{
+  "closed_utc": "2026-12-07T20:38:38.921795+00:00",
+  "live_tests_finished": true,
+  "reason": "Operator chose to finish after core functionality tests, then requested one final text-length-limit and recovery test.",
+  "audit_original_flags": 0,
+  "audit_restored_verified": true,
+  "audit_end_utc": "2026-12-07T20:33:03.2769980Z",
+  "app_closed": true,
+  "app_settings_original_bytes_restored": true,
+  "networking_restored": true,
+  "file_snapshot_completed": "2026-12-07T20:34:44.432+00:00",
+  "changes": [
+    {
+      "item": "Filtering Platform Connection audit policy",
+      "temporary": "Success and failure enabled with operator-authorised elevation.",
+      "restored": "Original flags 0 verified through the elevated collector."
+    },
+    {
+      "item": "Wi-Fi",
+      "temporary": "Operator switched Wi-Fi off, restarted and dictated, then reconnected.",
+      "restored": "Physical adapter and default route present again."
+    },
+    {
+      "item": "WinDictate settings",
+      "temporary": "Type/Paste and Glass pill/Edge glow exercised.",
+      "restored": "Original settings file byte hash matches. Ctrl+Alt, Paste, Edge glow."
+    },
+    {
+      "item": "Local test helpers and fictional fixtures",
+      "temporary": "Created local files and ran detached monitoring processes.",
+      "restored": "Collectors stopped and final snapshot completed. Local evidence, helpers and fictional fixtures retained; no service or scheduled task was installed."
+    }
+  ],
+  "initial_audit_attempts": "Standard-token policy read denied. An initial elevated parser stopped before a setting change; another launch did not display an elevation prompt. The later approved collector captured baseline, enabled auditing, passed the curl control, and restored successfully.",
+  "source_model_dependencies_release": "Unchanged. No rebuild, reinstall or source edit in this session.",
+  "publication": "No Git branch, commit or upload performed. Public-repository action remains pending the operator approval required by the task.",
+  "claim": "A development test record, not deployment approval or a full UAT sign-off.",
+  "background_collectors_remaining_at_final_process_check": 0,
+  "source_working_tree_clean_at_final_check": true,
+  "source_head_at_final_check": "982236edaecee84825205e77fb7e78035ec09c01"
+}

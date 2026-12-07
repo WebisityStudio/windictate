@@ -1,0 +1,13 @@
+trial,reference_words,observed_words,substitutions,deletions,insertions,word_error_rate,document_boundary,trailing_spaces,multiple_adjacent_spaces_in_document,interpretation
+N01,11,11,0,0,0,0.0,one saved document,1,False,Printed-script comparison; case and punctuation ignored. No audio reference recorded.
+N02,23,23,0,0,0,0.0,one saved document,1,False,Printed-script comparison; case and punctuation ignored. No audio reference recorded.
+N04,7,7,0,0,0,0.0,one saved document; unique minimum-edit boundary at observed word 7,,False,Printed-script comparison; case and punctuation ignored. No audio reference recorded.
+N05,7,7,0,0,0,0.0,one saved document; unique minimum-edit boundary at observed word 7,1,False,Printed-script comparison; case and punctuation ignored. No audio reference recorded.
+N06,11,11,2,0,0,0.1818,one saved document,1,False,Printed-script comparison; case and punctuation ignored. No audio reference recorded.
+N10,,,,,,,"Operator confirmed speaking in their own words. Measured first attempt 73.118 s held, 72.9 s logged audio, 153 output words, 4.890 s release-to-edit. No spoken reference; no WER.",,,Unscored: operator spoke in their own words.
+N10-retry,235,217,2,26,8,0.1532,one saved document,1,False,Printed-reference differences include spoken correction/deviation; not an attributable ASR error rate. See long-trial-note.json and saved-text-boundaries.json.
+N03,28,28,0,0,0,0.0,one saved document,2,True,All reference words match. Extracted suffix has two trailing spaces; this is disclosed rather than described as exact whitespace.
+OFFLINE,9,9,0,0,0,0.0,one saved document,1,False,Printed-script comparison; case and punctuation ignored. No audio reference recorded.
+CLIPBOARD-PASTE,6,6,0,0,0,0.0,one saved document,1,False,Printed-script comparison; case and punctuation ignored. No audio reference recorded.
+EDGE-A5,6,6,0,0,0,0.0,Browser text reported by operator; whitespace fidelity unverified,,,Resulting text supplied by operator; whitespace fidelity not measured.
+BROWSER-LIMIT-RECOVERY,9,9,0,0,0,0.0,Saved unrestricted textarea value in text-limit-browser-result.json,1,False,"Full recovered text, not truncated first-field text. Delivery truncation is a separate result, not scored as ASR deletions."

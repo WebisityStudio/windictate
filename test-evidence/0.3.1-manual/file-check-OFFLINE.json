@@ -1,0 +1,12 @@
+{
+  "trial": "OFFLINE",
+  "checked_utc": "2026-12-07T20:08:21.647+00:00",
+  "changed_test_documents": [
+    "long-retry/WD031-N10.txt"
+  ],
+  "scope": "only the designated fictional Notepad fixture files",
+  "previous_bytes": 1494,
+  "preserved_previous_content": true,
+  "inserted_saved_bytes": 54,
+  "saved_delta_sha256": "0e12386ce4cfbf7135ff9a56834b34a72aa8375daf22f311a8cc99f1a30b99ff"
+}

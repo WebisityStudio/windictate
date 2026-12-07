@@ -1,0 +1,13 @@
+window,measure,sample_count,median,peak
+all observed app samples,working_set_bytes,16297,1278607360.0,2184728576.0
+all observed app samples,private_bytes,16297,1393418240.0,3197100032.0
+all observed app samples,cpu_percent_one_core,16295,0.0,643.39
+all observed app samples,cpu_percent_pc,16295,0.0,53.62
+coordinator-labelled idle; includes operator wait,working_set_bytes,4246,2035232768.0,2165899264.0
+coordinator-labelled idle; includes operator wait,private_bytes,4246,3147575296.0,3187707904.0
+coordinator-labelled idle; includes operator wait,cpu_percent_one_core,4246,0.0,563.31
+coordinator-labelled idle; includes operator wait,cpu_percent_pc,4246,0.0,46.94
+post-release to first editor length change; includes insertion,working_set_bytes,42,1739534336.0,2180530176.0
+post-release to first editor length change; includes insertion,private_bytes,42,2004025344.0,3193745408.0
+post-release to first editor length change; includes insertion,cpu_percent_one_core,42,593.55,630.98
+post-release to first editor length change; includes insertion,cpu_percent_pc,42,49.46,52.58

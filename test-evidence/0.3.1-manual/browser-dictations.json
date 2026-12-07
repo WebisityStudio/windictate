@@ -1,0 +1,17 @@
+[
+  {
+    "trial": "EDGE-A5",
+    "check": "A-5",
+    "recorded_utc": "2026-12-07T20:18:46.297858+00:00",
+    "application": "Microsoft Edge",
+    "surface": "Confirmed local test page First test field",
+    "reference": "The green train arrived before sunset.",
+    "observed": "The Green Train arrived before sunset.",
+    "original_field": "first",
+    "changed_field": "first",
+    "hold_to_first_release_seconds": 4.29,
+    "last_release_to_first_input_event_ms": 277,
+    "method": "Browser page JavaScript measurement and resulting text copied into chat by the operator. The agent did not independently read the DOM.",
+    "result": "Pass"
+  }
+]

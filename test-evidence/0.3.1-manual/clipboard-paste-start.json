@@ -1,0 +1,11 @@
+{
+  "check": "CLIPBOARD-PASTE",
+  "start_utc": "2026-12-07T20:00:05.7430592Z",
+  "configured_insertion": "paste",
+  "configured_indicator": "glow",
+  "shortcut": "Ctrl+Alt",
+  "fictional_clipboard_marker": "folder",
+  "fictional_dictation": "The blue folder contains seven pages.",
+  "log_start_bytes": 5102,
+  "method": "Operator copies the fictional marker and dictates into the existing labelled Notepad test document. Tools compare the saved change, settings and session log. Operator observes manual paste and Undo."
+}

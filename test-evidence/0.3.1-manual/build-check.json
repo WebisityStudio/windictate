@@ -1,0 +1,11 @@
+{
+  "step_id": "BUILD",
+  "start_utc": "2026-12-07T19:15:02.062Z",
+  "end_utc": "2026-12-07T19:15:29.061Z",
+  "installed_files_checked": 263,
+  "model_files_checked": 4,
+  "unexpected_installed_files_count": 0,
+  "all_match": true,
+  "source_commit": "982236edaecee84825205e77fb7e78035ec09c01",
+  "zip_sha256": "34734b58a1cd19be11081739da45c598f54ae7412c4922d8be887607c7fd46a5"
+}

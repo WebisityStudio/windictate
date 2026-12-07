@@ -1,0 +1,11 @@
+{
+  "check": "A-5",
+  "browser": "Microsoft Edge",
+  "operator_report": "Sentence appeared correctly in the first browser field. No millisecond value was seen.",
+  "result": "Pass",
+  "timing": "Not measured in the evidence; the operator did not report a browser-timer value.",
+  "original_fixture_sha256": "91ceafbecab44b1d5bbfbd26ec019686a4d7cb1e490b87b83a084ef342c18b32",
+  "updated_fixture_sha256": "e92ee74253f2079d14bf6841576caa26e5a730007909efb1cbfcb26a06ef9096",
+  "fixture_adjustment": "Moved the timer above the fields and reserved fixed height to prevent text-field movement. A fresh shortcut may replace an unfinished trial. This modifies the local test fixture only.",
+  "recorded_utc": "2026-12-07T20:14:31.744902+00:00"
+}

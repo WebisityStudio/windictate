@@ -1,0 +1,9 @@
+﻿{
+    "start_utc":  "2026-12-07T19:23:13.2207663Z",
+    "subcategory":  "Filtering Platform Connection",
+    "original_flags":  0,
+    "success":  false,
+    "failure":  false,
+    "log_mode":  "Circular",
+    "max_log_bytes":  20971520
+}

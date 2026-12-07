@@ -1,0 +1,25 @@
+{
+  "observed_utc": "2026-12-07T19:27:01.0947369Z",
+  "windows": "Microsoft Windows 11 Home",
+  "display_version": "26H2",
+  "build": "26300.9974",
+  "notepad_version": "11.2609.11.0",
+  "pc_make": "Dell Inc.",
+  "pc_model": "Inspiron 3881",
+  "form_factor": "desktop",
+  "cpu": "Intel(R) Core(TM) i5-10400 CPU @ 2.90GHz",
+  "logical_processors": 12,
+  "usable_ram_gib": 15.7,
+  "direct_local_administrators_group_member": true,
+  "launch_token_elevated": false,
+  "windows_security_center_registered_products": [
+    "Microsoft Defender Antivirus"
+  ],
+  "domain_joined": false,
+  "entra_joined": false,
+  "windows_management_registration_api": false,
+  "personal_ownership": "Not confirmed",
+  "ownership_note": "These checks do not establish ownership. Windows reported no device-management registration.",
+  "redaction_note": "Edited after capture on 7 December 2026: one account-configuration field was removed and the ownership note was shortened. See REPORT.md.",
+  "microphone": "See microphone-environment.json and microphone-test.json"
+}

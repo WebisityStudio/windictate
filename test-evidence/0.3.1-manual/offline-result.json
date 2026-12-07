@@ -1,0 +1,55 @@
+{
+  "check": "T-4",
+  "operator_report": "Restarted WinDictate with Wi-Fi off. The sentence appeared automatically and was saved. Networking was then restored.",
+  "step_start_utc": "2026-12-07T20:06:17.232248+00:00",
+  "step_end_utc": "2026-12-07T20:08:21.759+00:00",
+  "adapter_transitions": [
+    {
+      "utc": "2026-12-07T20:06:21.2483573Z",
+      "state": [
+        "1",
+        "1",
+        "ok"
+      ]
+    },
+    {
+      "utc": "2026-12-07T20:06:46.3049656Z",
+      "state": [
+        "0",
+        "0",
+        "ok"
+      ]
+    },
+    {
+      "utc": "2026-12-07T20:08:01.4402215Z",
+      "state": [
+        "1",
+        "1",
+        "ok"
+      ]
+    }
+  ],
+  "disconnected_sample_count": 15,
+  "max_adapter_sample_interval_s": 5.021,
+  "old_pid": 21712,
+  "old_pid_last_sample_utc": "2026-12-07T20:07:03.418+00:00",
+  "absent_process_sample_count": 64,
+  "new_pid": 18916,
+  "new_pid_first_sample_utc": "2026-12-07T20:07:19.668+00:00",
+  "restarted_app_log_start_local": "2026-12-07 20:07:19",
+  "model_verified_log_time_local": "2026-12-07 20:07:23",
+  "restart_model_load_and_dictation_between_disconnected_samples": true,
+  "hold_seconds": 4.905,
+  "release_to_first_editor_length_change_ms": 432.1,
+  "script": "The orange kite crossed the quiet garden before noon.",
+  "saved_text": "The orange kite crossed the quiet garden before noon. ",
+  "expected_words": 9,
+  "saved_words": 9,
+  "raw_word_error_count": 0,
+  "word_error_rate": 0.0,
+  "word_errors": [],
+  "network_events_attributed_to_WinDictate_during_step": 0,
+  "network_restored_in_last_step_sample": true,
+  "evidence_scope": "Process sampler verifies the installed executable path; local log identifies the release and loaded model. Adapter counts are sampled approximately every 5 seconds. Key-release to length-change timing is a polling measurement. Zero app connection events describes this observed interval.",
+  "result": "Pass"
+}

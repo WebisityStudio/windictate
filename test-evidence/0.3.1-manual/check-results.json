@@ -1,0 +1,597 @@
+[
+  {
+    "id": "BUILD",
+    "check": "Published package and installed files",
+    "result": "Pass",
+    "evidence": "[build-hashes.csv](build-hashes.csv)",
+    "note": "Tool measured the sealed ZIP and every installed program file."
+  },
+  {
+    "id": "STARTUP",
+    "check": "App launch, shortcut hook and verified model",
+    "result": "Pass",
+    "evidence": "[startup-observation.json](startup-observation.json)",
+    "note": "Tool found release startup, verified-model and installed Ctrl+Alt hook markers in this session."
+  },
+  {
+    "id": "V-06",
+    "check": "Live microphone",
+    "result": "Pass",
+    "evidence": "[microphone-test.json](microphone-test.json)",
+    "note": "Operator saw microphone response. Live Notepad transcript was also reported by the operator."
+  },
+  {
+    "id": "V-08",
+    "check": "Physical Ctrl+Alt shortcut",
+    "result": "Pass",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "Operator used the instructed physical shortcut and reported insertion. Scoped timing helper observed Ctrl+Alt release and a 61-character edit. See timing-observations.csv and accuracy.csv."
+  },
+  {
+    "id": "V-09",
+    "check": "Windows 11 Notepad",
+    "result": "Not tested",
+    "evidence": "[timing-trials.csv](timing-trials.csv)",
+    "note": "Basic insertion in Paste and Type settings passed. The complete requested Windows 11 suite is unfinished: read-only and busy Notepad were not exercised."
+  },
+  {
+    "id": "V-12",
+    "check": "Clipboard handling",
+    "result": "Not tested",
+    "evidence": "[text-limit-result.json](text-limit-result.json)",
+    "note": "Clipboard marker preservation and full-text recovery observed. Native paste/restore, rich formats, expiry and history visibility were not fully tested."
+  },
+  {
+    "id": "V-14",
+    "check": "Listening TCP/UDP endpoints",
+    "result": "Pass",
+    "evidence": "[monitor-coverage.json](monitor-coverage.json)",
+    "note": "No TCP/UDP endpoints observed in app-present polls; 1,626 protocol rows report none, 44 absent-process rows, no query errors. Polling can miss transient endpoints."
+  },
+  {
+    "id": "V-16",
+    "check": "Network throughout every step",
+    "result": "Pass",
+    "evidence": "[network-counts-per-step.csv](network-counts-per-step.csv)",
+    "note": "Zero matching WinDictate Security events during the monitored startup-to-exit session. Positive control passed; no collector gap reported. Observed interval only."
+  },
+  {
+    "id": "V-24",
+    "check": "Audio and history files",
+    "result": "Not tested",
+    "evidence": "[file-activity-summary.json](file-activity-summary.json)",
+    "note": "No changed audio-extension candidates; one pre-existing history-name/TSV candidate outside app data changed without process attribution. Snapshots cannot prove absence of all recording/history files."
+  },
+  {
+    "id": "V-31",
+    "check": "Standard-account test",
+    "result": "Not tested",
+    "evidence": "[environment.json](environment.json)",
+    "note": "The account belongs to local Administrators. WinDictate was launched without elevation. A standard-user account was unavailable in this session."
+  },
+  {
+    "id": "NET-CTRL",
+    "check": "Network positive control",
+    "result": "Pass",
+    "evidence": "[network-control.json](network-control.json)",
+    "note": "Tool matched curl.exe PID and Security event 5156."
+  },
+  {
+    "id": "MIC-TEST",
+    "check": "Settings microphone test",
+    "result": "Pass",
+    "evidence": "[microphone-test.json](microphone-test.json)",
+    "note": "Operator saw the level indicator respond while speaking."
+  },
+  {
+    "id": "H-1",
+    "check": "Basic physical dictation",
+    "result": "Not tested",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "Physical Ctrl+Alt produced the scripted text with a trailing space in Notepad. Operator confirmed the Glass pill remained visible and named Notepad. Individual transition icons were not separately observed."
+  },
+  {
+    "id": "H-2",
+    "check": "Cancel",
+    "result": "Pass",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "Operator confirmed Esc cancelled the physical shortcut and inserted nothing. See file-check-H-2.json."
+  },
+  {
+    "id": "H-3",
+    "check": "Quick tap",
+    "result": "Pass",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "Operator saw no indicator and no text after a brief Ctrl+Alt tap. Saved fixtures unchanged."
+  },
+  {
+    "id": "H-4",
+    "check": "Shortcut available at every start",
+    "result": "Pass",
+    "evidence": "[windictate-cleaned.log](windictate-cleaned.log)",
+    "note": "Both initial start and disconnected restart logged Ctrl+Alt hook ready; successful dictation followed each start."
+  },
+  {
+    "id": "H-5",
+    "check": "AltGr in Word",
+    "result": "Not tested",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "The specified Word application was not detected. Keyboard layout alone does not demonstrate physical AltGr behaviour. See environment.json and app-availability.json."
+  },
+  {
+    "id": "H-6",
+    "check": "Shortcut clash",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Not performed before the operator ended the live session."
+  },
+  {
+    "id": "I-1",
+    "check": "Indicator throughout recording",
+    "result": "Not tested",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "Operator confirmed the Glass pill stayed visible during the 14.009-second utterance and displayed Notepad. Disappearance was not separately reported."
+  },
+  {
+    "id": "I-2",
+    "check": "Target application name",
+    "result": "Not tested",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "Notepad label observed; the full named-application comparison was not done."
+  },
+  {
+    "id": "I-3",
+    "check": "Edge glow preview and dictation",
+    "result": "Not tested",
+    "evidence": "[clipboard-glow-observation.json](clipboard-glow-observation.json)",
+    "note": "Edge glow was observed during dictation, but the complete procedure includes the Preview button, which was not separately confirmed. See GLOW-LIVE."
+  },
+  {
+    "id": "I-4",
+    "check": "Appearance and motion settings",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Not performed before the operator ended the live session."
+  },
+  {
+    "id": "T-1",
+    "check": "Names, numbers and amounts",
+    "result": "Pass",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "Operator saved the UAT invoice script in N02. Tool comparison matched 23/23 words; one trailing space, no doubled spaces; first edit 576.7 ms after final modifier release. See accuracy.csv and timing-observations.csv."
+  },
+  {
+    "id": "T-2",
+    "check": "Latency for scripted speech",
+    "result": "Pass",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "N03 had 28/28 reference words; 14.009 seconds held; 760.5 ms from release to first observed edit."
+  },
+  {
+    "id": "T-3",
+    "check": "Back-to-back dictations",
+    "result": "Pass",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "Two separate physical releases and insertions observed, 205.5 and 229.1 ms. Operator reported both sentences appeared in order. Saved text matched all 14 reference words across both dictations."
+  },
+  {
+    "id": "T-4",
+    "check": "Disconnected restart and microphone dictation",
+    "result": "Pass",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "Operator reported offline restart and automatic insertion. Process restart, model load and dictation were between disconnected adapter samples; all reference words matched; release-to-edit 432.1 ms; zero attributed network events; connection restored. See offline-result.json."
+  },
+  {
+    "id": "T-5",
+    "check": "Long dictation and over-90-second extension",
+    "result": "Fail",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "Duration objective met: 104.741 s physical hold. App retained 217 words for clipboard recovery; operator used Ctrl+V. Automatic delivery was not observed in this setup-affected run. See long-trial-note.json."
+  },
+  {
+    "id": "D-1",
+    "check": "Disconnect a headset",
+    "result": "Not tested",
+    "evidence": "[microphone-environment.json](microphone-environment.json)",
+    "note": "A removable USB/Bluetooth microphone was not established; no disconnect test performed."
+  },
+  {
+    "id": "D-2",
+    "check": "Undock and redock",
+    "result": "Not tested",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "No dock was established for this desktop session. See environment.json and app-availability.json."
+  },
+  {
+    "id": "D-3",
+    "check": "All microphones disabled",
+    "result": "Not tested",
+    "evidence": "[session-closure.json](session-closure.json)",
+    "note": "Input devices were not disabled; operator ended testing before this procedure."
+  },
+  {
+    "id": "S-1",
+    "check": "Lock and unlock",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Not performed before the operator ended the live session."
+  },
+  {
+    "id": "S-2",
+    "check": "Secure desktop while holding shortcut",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Not performed before the operator ended the live session."
+  },
+  {
+    "id": "S-3",
+    "check": "Sleep and resume",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Not performed before the operator ended the live session."
+  },
+  {
+    "id": "A-1",
+    "check": "Classic Outlook",
+    "result": "Not tested",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "Classic Outlook was not found in the checked paths or registrations. See environment.json and app-availability.json."
+  },
+  {
+    "id": "A-2",
+    "check": "New Outlook",
+    "result": "Not tested",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "New Outlook was not registered for the current user. See environment.json and app-availability.json."
+  },
+  {
+    "id": "A-3",
+    "check": "Word",
+    "result": "Not tested",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "Word was not found in the checked paths or registrations. See environment.json and app-availability.json."
+  },
+  {
+    "id": "A-4",
+    "check": "Teams",
+    "result": "Not tested",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "Teams was not found in the checked current-user installations. See environment.json and app-availability.json."
+  },
+  {
+    "id": "A-5",
+    "check": "Browser form",
+    "result": "Pass",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "Confirmed local page in Microsoft Edge. Operator pasted exact resulting text and instrument output: original first, changed first, 4.29 s hold, 277 ms release-to-input. All six reference words match ignoring case and punctuation. See browser-dictations.json."
+  },
+  {
+    "id": "A-6",
+    "check": "Other permitted application",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Not performed before the operator ended the live session."
+  },
+  {
+    "id": "C-1",
+    "check": "Restore plain clipboard",
+    "result": "Not tested",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "Word unavailable. Notepad marker preservation passed using typing fallback in Paste mode. A native delayed-rendering paste and restore is still untested."
+  },
+  {
+    "id": "C-2",
+    "check": "Preserve rich clipboard",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Not performed before the operator ended the live session."
+  },
+  {
+    "id": "C-3",
+    "check": "Failed insertion recovery",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Not performed before the operator ended the live session."
+  },
+  {
+    "id": "C-4",
+    "check": "Recovery expiry",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Not performed before the operator ended the live session."
+  },
+  {
+    "id": "C-5",
+    "check": "Clipboard history",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Not performed before the operator ended the live session."
+  },
+  {
+    "id": "C-6",
+    "check": "No editable target",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Not performed before the operator ended the live session."
+  },
+  {
+    "id": "C-7",
+    "check": "Copy last dictation",
+    "result": "Not tested",
+    "evidence": "[text-limit-result.json](text-limit-result.json)",
+    "note": "Copy-last functionality demonstrated, including full recovery after truncation. Word destination and two-minute menu expiry not tested."
+  },
+  {
+    "id": "C-8",
+    "check": "Busy Word document",
+    "result": "Not tested",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "The specified Word installation was not detected; browser or Notepad tests do not substitute for busy Word. See environment.json and app-availability.json."
+  },
+  {
+    "id": "F-1",
+    "check": "Switch window",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Not performed before the operator ended the live session."
+  },
+  {
+    "id": "F-2",
+    "check": "Switch field in a draft",
+    "result": "Not tested",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "The specified classic Outlook client was not detected. See environment.json and app-availability.json."
+  },
+  {
+    "id": "F-3",
+    "check": "Switch browser fields",
+    "result": "Pass",
+    "evidence": "[browser-field-switch-result.json](browser-field-switch-result.json)",
+    "note": "Observation procedure completed: second field received text without warning, as documented. This is not protection against accidental field changes."
+  },
+  {
+    "id": "L-1",
+    "check": "No dictated words in current log",
+    "result": "Pass",
+    "evidence": "[log-check.json](log-check.json)",
+    "note": "The distinctive spoken word apricot and full distinctive phrase are absent from the original current-session app log. Cleaned app-only extract supplied; this is a scoped check."
+  },
+  {
+    "id": "L-2",
+    "check": "App data folder contents",
+    "result": "Pass",
+    "evidence": "[final-footprint.json](final-footprint.json)",
+    "note": "Final app-data folder contains only settings.json and windictate.log; no other files or subdirectories."
+  },
+  {
+    "id": "L-3",
+    "check": "Search for audio or history files",
+    "result": "Not tested",
+    "evidence": "[file-activity-summary.json](file-activity-summary.json)",
+    "note": "Before/after metadata comparison completed; no changed audio-extension candidates. One existing history-name/TSV candidate elsewhere changed; writer unknown. Full no-persistence assertion unverified."
+  },
+  {
+    "id": "NP-10",
+    "check": "Ten or more Notepad dictations",
+    "result": "Pass",
+    "evidence": "[timing-trials.csv](timing-trials.csv)",
+    "note": "Thirteen identified Notepad dictation attempts, including two repeats and one manually recovered long attempt; additional unassigned raw observations excluded."
+  },
+  {
+    "id": "NP-P",
+    "check": "Modern Notepad Paste mode",
+    "result": "Pass",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "Initial Paste mode, modern Notepad. N01 saved 11/11 reference words, one trailing space, no doubled spaces. See notepad-first-observation.json."
+  },
+  {
+    "id": "NP-T",
+    "check": "Modern Notepad Type mode",
+    "result": "Pass",
+    "evidence": "[operator-observations.json](operator-observations.json)",
+    "note": "The operator saw one insertion. Type mode verified in settings; N06 had two word substitutions, with first edit after 391.0 ms. Delivery passed; recognition differences remain in accuracy-errors.csv."
+  },
+  {
+    "id": "NP-RO",
+    "check": "Read-only document",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Not performed before the operator ended the live session."
+  },
+  {
+    "id": "NP-B",
+    "check": "Busy Notepad",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Not performed before the operator ended the live session."
+  },
+  {
+    "id": "OI-01",
+    "check": "Review open item",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Definition unavailable in supplied material. No mapping assumed."
+  },
+  {
+    "id": "OI-02",
+    "check": "Review open item",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Definition unavailable in supplied material. No mapping assumed."
+  },
+  {
+    "id": "OI-03",
+    "check": "Review open item",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Definition unavailable in supplied material. No mapping assumed."
+  },
+  {
+    "id": "OI-08",
+    "check": "Review open item",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Definition unavailable in supplied material. No mapping assumed."
+  },
+  {
+    "id": "OI-12",
+    "check": "Review open item",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Definition unavailable in supplied material. No mapping assumed."
+  },
+  {
+    "id": "OI-21",
+    "check": "Review open item",
+    "result": "Not tested",
+    "evidence": "\u2014",
+    "note": "Definition unavailable in supplied material. No mapping assumed."
+  },
+  {
+    "id": "GLOW-LIVE",
+    "check": "Edge glow during live dictation",
+    "result": "Pass",
+    "evidence": "[clipboard-glow-observation.json](clipboard-glow-observation.json)",
+    "note": "Operator saw Edge glow during dictation; setting independently verified."
+  },
+  {
+    "id": "COPY-LAST",
+    "check": "Copy-last recovery portion",
+    "result": "Pass",
+    "evidence": "[text-limit-result.json](text-limit-result.json)",
+    "note": "Operator selected tray Copy last dictation; saved browser recovery field contains all nine words and one trailing space. Expiry excluded."
+  },
+  {
+    "id": "BROWSER-LIMIT",
+    "check": "Short browser field and recovery",
+    "result": "Pass",
+    "evidence": "[text-limit-result.json](text-limit-result.json)",
+    "note": "15-character box retained \u201cThe orange kite\u201d; full 54-character text recovered. Operator saw no warning. Observation/recovery passed; warning detection was not demonstrated."
+  },
+  {
+    "id": "BROWSER-READONLY",
+    "check": "Read-only browser box",
+    "result": "Not tested",
+    "evidence": "[step-times.csv](step-times.csv)",
+    "note": "A page was prepared, but discussion and field-switch retries occurred during this label; no read-only outcome was collected."
+  },
+  {
+    "id": "LONG-90",
+    "check": "Longer than 90 seconds",
+    "result": "Pass",
+    "evidence": "[long-trial-note.json](long-trial-note.json)",
+    "note": "104.741-second physical hold measured. Text was manually recovered; automatic delivery is not included in this duration-only pass."
+  },
+  {
+    "id": "EXIT",
+    "check": "Clean exit",
+    "result": "Pass",
+    "evidence": "[final-footprint.json](final-footprint.json)",
+    "note": "App logged shutdown at 20:32:57 UTC; subsequent process sample and final check found no WinDictate process. Exit used --exit rather than tray click."
+  },
+  {
+    "id": "RESTORE",
+    "check": "Restore temporary changes",
+    "result": "Pass",
+    "evidence": "[session-closure.json](session-closure.json)",
+    "note": "Original audit policy and settings-file hash restored; physical networking/default route present. Collectors stopped."
+  },
+  {
+    "id": "RELEASE-ORDER",
+    "check": "Modifier-release compatibility",
+    "result": "Not tested",
+    "evidence": "[release-order-observation.json](release-order-observation.json)",
+    "note": "Operator reported Alt-first release causes a Notepad focus warning. Individual release order and focused control were not captured; controlled comparison not completed."
+  },
+  {
+    "id": "INS-1",
+    "check": "Package integrity",
+    "result": "Pass",
+    "evidence": "[build-check.json](build-check.json)",
+    "note": "Original ZIP and all 263 installed files matched; no reinstall needed."
+  },
+  {
+    "id": "INS-2",
+    "check": "Fresh installation",
+    "result": "Not tested",
+    "evidence": "[session-closure.json](session-closure.json)",
+    "note": "Not exercised in this session; existing installation and release were preserved."
+  },
+  {
+    "id": "INS-3",
+    "check": "First-run notice",
+    "result": "Not tested",
+    "evidence": "[session-closure.json](session-closure.json)",
+    "note": "Not exercised in this session; existing installation and release were preserved."
+  },
+  {
+    "id": "INS-4",
+    "check": "Microphone permission off/on",
+    "result": "Not tested",
+    "evidence": "[session-closure.json](session-closure.json)",
+    "note": "Not exercised in this session; existing installation and release were preserved."
+  },
+  {
+    "id": "INS-5",
+    "check": "Complete About panel check",
+    "result": "Not tested",
+    "evidence": "[session-closure.json](session-closure.json)",
+    "note": "Not exercised in this session; existing installation and release were preserved."
+  },
+  {
+    "id": "M-1",
+    "check": "Missing model",
+    "result": "Not tested",
+    "evidence": "[session-closure.json](session-closure.json)",
+    "note": "Not exercised in this session; existing installation and release were preserved."
+  },
+  {
+    "id": "M-2",
+    "check": "Altered model",
+    "result": "Not tested",
+    "evidence": "[session-closure.json](session-closure.json)",
+    "note": "Not exercised in this session; existing installation and release were preserved."
+  },
+  {
+    "id": "U-1",
+    "check": "Unsupported processor",
+    "result": "Not tested",
+    "evidence": "[session-closure.json](session-closure.json)",
+    "note": "Not exercised in this session; existing installation and release were preserved."
+  },
+  {
+    "id": "U-2",
+    "check": "Missing runtime",
+    "result": "Not tested",
+    "evidence": "[session-closure.json](session-closure.json)",
+    "note": "Not exercised in this session; existing installation and release were preserved."
+  },
+  {
+    "id": "X-2",
+    "check": "Uninstall",
+    "result": "Not tested",
+    "evidence": "[session-closure.json](session-closure.json)",
+    "note": "Not exercised in this session; existing installation and release were preserved."
+  },
+  {
+    "id": "X-3",
+    "check": "Reinstall",
+    "result": "Not tested",
+    "evidence": "[session-closure.json](session-closure.json)",
+    "note": "Not exercised in this session; existing installation and release were preserved."
+  },
+  {
+    "id": "N-1",
+    "check": "Network observation",
+    "result": "Pass",
+    "evidence": "[monitor-coverage.json](monitor-coverage.json)",
+    "note": "Measured by Windows connection auditing and endpoint polls instead of Resource Monitor; no app network events/endpoints observed."
+  },
+  {
+    "id": "X-1",
+    "check": "Tray exit procedure",
+    "result": "Not tested",
+    "evidence": "[final-footprint.json](final-footprint.json)",
+    "note": "Process exit verified using --exit; the specified tray-click/icon-disappearance procedure was not separately observed."
+  }
+]

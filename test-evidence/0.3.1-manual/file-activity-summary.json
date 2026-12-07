@@ -1,0 +1,19 @@
+{
+  "result": "Not tested",
+  "meaning": "The broad claim of no audio or history persistence is not established by snapshots alone. The metadata comparison itself completed.",
+  "before_files": 1231830,
+  "after_files": 1230858,
+  "unreadable_entries_after": 0,
+  "reparse_points_skipped_after": 1742,
+  "changed_audio_extension_candidates": 0,
+  "changed_history_name_or_tsv_candidates": 1,
+  "candidate_detail": "One pre-existing history-named or TSV candidate changed in the profile scope outside the designated app-data scope. No process attribution is available. Its path and contents were not published.",
+  "app_data_changes": "settings.json and windictate.log modified; final settings bytes match the original hash. No other files or subdirectories in the app-data folder.",
+  "install_scope_changes": 0,
+  "limits": [
+    "Snapshots are not atomic and do not identify the writer.",
+    "Files created and removed between snapshots can be missed.",
+    "Reparse points were skipped. Extension/name filters can miss other storage formats.",
+    "Other programs and the test harness were active. Audio-extension candidates refer to file metadata only; no audio was captured."
+  ]
+}

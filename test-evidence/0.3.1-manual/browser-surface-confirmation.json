@@ -1,0 +1,6 @@
+{
+  "recorded_utc": "2026-12-07T20:17:12.8140072Z",
+  "operator_observation": "Operator now confirms seeing First test field and Second test field on the local browser test page.",
+  "previous_trial_scope": "Earlier browser insertion was reported before the operator clarified which page or field to use. Repeating the normal first-field test to establish the intended surface.",
+  "next_trial": "Normal insertion in First test field; no deliberate field switch."
+}

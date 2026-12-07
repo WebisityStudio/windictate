@@ -1,0 +1,16 @@
+change,scope,type,allowlisted_app_filename,count
+modified,app_data,other,settings.json,1
+modified,app_data,other,windictate.log,1
+created,local,other,,406
+modified,local,other,,382
+removed,local,other,,748
+modified,profile,history-candidate,,1
+created,profile,other,,103
+modified,profile,other,,17449
+removed,profile,other,,93
+created,roaming,other,,7
+modified,roaming,other,,14
+removed,roaming,other,,12
+created,temp,other,,7
+modified,temp,other,,3
+removed,temp,other,,642

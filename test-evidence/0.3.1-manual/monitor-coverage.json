@@ -1,0 +1,43 @@
+{
+  "memory-cpu.csv": {
+    "rows": 17169,
+    "status_counts": {
+      "absent": 872,
+      "sample": 16297
+    },
+    "first_utc": "2026-12-07T19:21:26.448+00:00",
+    "last_utc": "2026-12-07T20:33:02.668+00:00",
+    "median_interval_seconds": 0.25,
+    "max_interval_seconds": 2.877
+  },
+  "listening-endpoints.csv": {
+    "rows": 1670,
+    "status_counts": {
+      "absent": 44,
+      "none": 1626
+    },
+    "first_utc": "2026-12-07T19:21:26.9798966Z",
+    "last_utc": "2026-12-07T20:32:59.1883072Z",
+    "median_interval_seconds": 5.0077,
+    "max_interval_seconds": 7.2422
+  },
+  "adapter-status.csv": {
+    "rows": 801,
+    "status_counts": {
+      "ok": 801
+    },
+    "first_utc": "2026-12-07T19:26:07.7946127Z",
+    "last_utc": "2026-12-07T20:32:58.7538691Z",
+    "median_interval_seconds": 5.0071,
+    "max_interval_seconds": 7.2921
+  },
+  "audit": {
+    "start_utc": "2026-12-07T19:23:13.2207663Z",
+    "end_utc": "2026-12-07T20:33:03.2769980Z",
+    "event_count": 0,
+    "positive_control": true,
+    "outcome": "stopped",
+    "cursor_gap_reported": false,
+    "scope": "Security 5154, 5155, 5156, 5157 for WinDictate.exe, preserving installed-path classification; addresses and unrelated event contents omitted. Collector checked cursor rollover; no such failure reported. This is observation of this process and time interval, not all possible runtime or child-process behaviour."
+  }
+}

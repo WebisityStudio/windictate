@@ -1,0 +1,20 @@
+WinDictate 0.3.1 offline dictation test
+
+Read all steps before turning Wi-Fi off. The session monitors run locally. Keep this file available on the PC during disconnection.
+
+1. Save your current Notepad test document. Keep it open. Finish opening or arranging this guide before starting the dictation.
+
+2. Turn Wi-Fi off yourself using Windows Quick Settings. This PC currently has one active physical connection, Wi-Fi. Wait 10 seconds after turning it off.
+
+3. While Wi-Fi is still off, right-click the WinDictate tray icon and choose Exit. Wait for that icon to disappear. Start “WinDictate Restricted Pilot” from the Start menu. Its shortcut was checked against the verified installation. Wait until the app is Ready. Keep Wi-Fi off.
+
+4. Return to the same saved Notepad document. Click at the end until you see the blinking caret. Hold Ctrl+Alt and say exactly
+“The orange kite crossed the quiet garden before noon.”
+
+5. Release Ctrl first, then Alt. Wait for the result. Check whether the sentence appeared by itself. If it did not, note the warning before trying Ctrl+V. Tell the session lead if you used manual paste. Save with Ctrl+S, leaving any recognition mistakes intact.
+
+6. After saving, turn Wi-Fi back on. Wait until connected, then return to the chat. Confirm whether WinDictate restarted and became Ready while offline, whether the sentence appeared automatically, and whether you saw a warning or used Ctrl+V.
+
+If anything fails, turn Wi-Fi back on and return to the chat anyway. Preserve the observed result. There is no need to retry while disconnected.
+
+The saved file, app startup log, process samples and adapter-state samples will be checked after reconnection. Merely losing the chat connection does not establish that dictation worked offline.

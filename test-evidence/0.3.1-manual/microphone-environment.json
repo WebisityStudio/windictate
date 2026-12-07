@@ -1,0 +1,15 @@
+{
+  "measured_utc": "2026-12-07T19:19:19.2890460Z",
+  "default_roles_agree": true,
+  "winmm_mapper_selected": true,
+  "default_capture_transport": "onboard audio; physical connector unconfirmed",
+  "parent_bus_types": [
+    "SWD",
+    "ROOT",
+    "HTREE"
+  ],
+  "correlated_media_device_bus_types": [
+    "onboard audio; physical connector unconfirmed"
+  ],
+  "microphone_audio_quality": "Not tested"
+}

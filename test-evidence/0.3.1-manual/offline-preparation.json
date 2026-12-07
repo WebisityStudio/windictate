@@ -1,0 +1,13 @@
+{
+  "prepared_utc": "2026-12-07T20:06:17.232248+00:00",
+  "approval": "Operator explicitly agreed to a brief Wi-Fi disconnection for this test.",
+  "network_change": "Operator toggles the initially enabled Wi-Fi off, then back on. No network-setting change performed by the assistant.",
+  "initial_physical_connections": "One active Wi-Fi adapter",
+  "initial_default_route_count": 1,
+  "initial_process_id": 21712,
+  "start_menu_target_verified": true,
+  "script": "The orange kite crossed the quiet garden before noon.",
+  "app_log_bytes_before_step": 5209,
+  "monitors": "Network collector, adapter sampler, resources, endpoints and Notepad modifier/length observer checked active before this step.",
+  "instruction_delivery": "Plain chat and a local text file. No question popup or foreground window opened by the assistant."
+}

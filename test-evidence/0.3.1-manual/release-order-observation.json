@@ -1,0 +1,14 @@
+{
+  "recorded_utc": "2026-12-07T19:50:48.9836625Z",
+  "source": "Operator observation",
+  "application_with_issue": "Notepad",
+  "comparison_application": "Codex",
+  "reported_trigger": "Release Alt first while Ctrl is still held after dictating.",
+  "reported_result": "Notepad loses focus or WinDictate reports focus moved. Operator reports the issue does not occur when dictating into Codex with the same release order.",
+  "reported_ctrl_first": "Operator says releasing Ctrl first does not produce the issue.",
+  "measured_release_order": "Not measured. The existing timing helper polls combined Ctrl/Alt state and does not log separate key-up order.",
+  "menu_activation": "Operator suggested key-triggered menu/options activation. The specific focused control was not captured, so this remains an unconfirmed explanation.",
+  "code_review": "At the pinned source commit, HotkeyMonitor ends recording when either required modifier is released. KeyboardHook forwards the events. Delivery waits for remaining modifiers before insertion and checks the original target.",
+  "review_status": "Compatibility finding pending a controlled comparison. This observation is not evidence that all other applications work.",
+  "changes_to_release": "None"
+}

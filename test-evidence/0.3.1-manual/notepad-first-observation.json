@@ -1,0 +1,8 @@
+{
+  "check": "N01-REPORTED",
+  "method": "operator-reported",
+  "transcript": "Please send the quarterly report to the Blue Team by Friday.",
+  "reported_context": "Operator reported this text appeared after the instructed Notepad trial.",
+  "saved_text_verification": "Saved text matched the reported sentence, including Blue Team casing, followed by one space. Word error rate 0/11. The 61-character edit was observed 308.8 ms after release. An earlier 8-character edit has no confirmed purpose and was not scored.",
+  "recorded_utc": "2026-12-07T19:29:24.0367126Z"
+}

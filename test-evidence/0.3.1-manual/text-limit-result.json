@@ -1,0 +1,44 @@
+{
+  "check": "BROWSER-LIMIT",
+  "recorded_utc": "2026-12-07T20:32:56.659413+00:00",
+  "build": "0.3.1",
+  "commit": "982236edaecee84825205e77fb7e78035ec09c01",
+  "browser": "Microsoft Edge",
+  "result": "Pass",
+  "result_scope": "Length-limit observation and full-text recovery completed; this is not a pass for detecting or warning about truncated delivery.",
+  "field_limit": 15,
+  "limited_text": "The orange kite",
+  "recovered_text": "The orange kite crossed the quiet garden before noon. ",
+  "recovered_length_including_trailing_space": 54,
+  "reference_match_ignoring_case_and_outer_space": true,
+  "operator_observation": "The first box cut the sentence short; tray Copy last dictation pasted the full sentence into the second box. No WinDictate warning was seen.",
+  "tool_observation": "Saved page JSON records 15 characters in the limited input and the full sentence plus one trailing space in the unrestricted textarea. Two runs of 15 successful insertText events and one clear/backspace event occurred in the limited field. The recovery field records one insertFromPaste event.",
+  "input_events_in_short_field": 30,
+  "beforeinput_events_in_short_field": 108,
+  "delivery_path_log_observations": [
+    {
+      "utc": "2026-12-07T20:31:20Z",
+      "typing_fallback_due_to_clipboard_content": true,
+      "audio_seconds": "4.1",
+      "word_count": "9"
+    },
+    {
+      "utc": "2026-12-07T20:31:41Z",
+      "typing_fallback_due_to_clipboard_content": true,
+      "audio_seconds": "4.9",
+      "word_count": "9"
+    }
+  ],
+  "evidence": [
+    "text-limit-browser-result.json",
+    "text-limit-test.html",
+    "text-limit-test-plan.json"
+  ],
+  "raw_result_sha256": "34cb9a2a9d3cc3d44402d95f968137041de697ae9d3076c775f797a7367c81a4",
+  "limitations": [
+    "No claim about every app or every field limit.",
+    "Automatic insertion did not warn the operator of this truncation.",
+    "Copy last dictation must still hold the desired dictation; expiry and replacement by another dictation were not retested here.",
+    "This fixture measured input events and final values, not physical release-to-insertion latency."
+  ]
+}

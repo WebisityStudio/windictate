@@ -1,0 +1,10 @@
+{
+  "trial": "N09-retry",
+  "checked_utc": "2026-12-07T19:55:29.702+00:00",
+  "changed_test_documents": [
+    "long-retry/WD031-N10.txt"
+  ],
+  "scope": "only the designated fictional Notepad fixture files",
+  "previous_bytes": 1349,
+  "preserved_previous_content": false
+}

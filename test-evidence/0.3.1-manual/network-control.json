@@ -1,0 +1,11 @@
+﻿{
+    "result":  "Pass",
+    "target":  "https://example.com",
+    "process":  "curl.exe",
+    "start_utc":  "2026-12-07T19:23:14.1716322Z",
+    "event_utc":  "2026-12-07T19:23:14.3045992Z",
+    "event_id":  5156,
+    "record_id":  3762322,
+    "curl_exit":  0,
+    "pid_correlated":  true
+}

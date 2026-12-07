@@ -1,0 +1,24 @@
+{
+  "check": "F-3",
+  "recorded_utc": "2026-12-07T20:20:40.198208+00:00",
+  "application": "Microsoft Edge",
+  "fixture": "Local two-field browser test page",
+  "reference": "The yellow parcel contains three paper boats.",
+  "operator_observation": "The new sentence appeared in the second field after the operator moved from the first field. No WinDictate warning was seen.",
+  "original_intended_field": "first",
+  "reported_delivery_field": "second",
+  "latency": "Not reported",
+  "evidence_type": "Operator observation. No direct DOM capture or field-change timestamp was collected by the assistant.",
+  "source_review": "NativeMethods.CurrentInsertionTarget records the foreground HWND and native focused-control HWND. It does not identify individual HTML fields.",
+  "documented_limitation": "pilot/docs/KNOWN-LIMITATIONS.md at source commit 982236edaecee84825205e77fb7e78035ec09c01 explicitly describes text going to a different field in the same browser window (UAT F-3).",
+  "result": "Pass",
+  "result_meaning": "The observational F-3 procedure was completed and its documented outcome recorded. This is not a pass for protecting the original HTML field: another field in the same browser window received the text without a warning.",
+  "source_url": "https://github.com/WebisityStudio/windictate/blob/982236edaecee84825205e77fb7e78035ec09c01/pilot/docs/KNOWN-LIMITATIONS.md#L15",
+  "change_to_release": "None",
+  "classification_review": {
+    "previous_result": "Fail",
+    "reason": "The initial assessment imposed an original-field-protection criterion that the supplied F-3 observation procedure does not promise. Evidence of delivery to the second field is unchanged.",
+    "operator_preference": "Allow intentional movement between fields before insertion.",
+    "remaining_limitation": "An accidental move can redirect text in the same way. Clicking elsewhere to force clipboard fallback is not guaranteed and was not verified for every destination."
+  }
+}

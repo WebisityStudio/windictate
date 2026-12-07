@@ -1,0 +1,10 @@
+{
+  "checked_utc": "2026-12-07T19:34:11.0666523Z",
+  "classic_outlook_detected": false,
+  "word_detected": false,
+  "new_outlook_package_detected": false,
+  "teams_detected": false,
+  "edge_detected": true,
+  "chrome_detected": true,
+  "scope": "Current-user MSIX registrations, conventional app executable/classic Office paths and App Paths registrations. Absence from these checks does not rule out a portable or nonstandard installation."
+}

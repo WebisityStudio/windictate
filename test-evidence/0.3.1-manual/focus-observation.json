@@ -1,0 +1,12 @@
+{
+  "recorded_utc": "2026-12-07T19:47:34.3392826Z",
+  "observation_source": "Operator",
+  "operator_observation": "When a test-runner question window appeared, WinDictate reported that focus had moved, even after the operator tried clicking back.",
+  "related_test": "Long dictation needed manual Ctrl+V. Window setup overlapped the start of that hold.",
+  "scope": "Possible desktop/test-runner interference. Foreground ownership at the point of failure was not recorded. This does not establish a defect in the speech model or identify a particular window as the cause.",
+  "method_change": "Use ordinary chat instructions with no new interactive questions or unsolicited foreground windows. Operator dismisses any existing dialog and focuses the editor before starting.",
+  "source_change": "None",
+  "operator_correction": "Operator withdrew the preceding interpretation and clarified: it was in the prompt. Whether this referred to the caret, the text or the warning was not specified.",
+  "disposition": "Withdrawn as evidence of Notepad focus behaviour. No cause established. The edge-glow/clipboard trial has no confirmed result at this pause.",
+  "subsequent_observation": "Operator subsequently reported a separate Alt-first release issue in Notepad, with Codex working. See release-order-observation.json. The withdrawn prompt interpretation remains withdrawn."
+}

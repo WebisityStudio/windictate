@@ -1,0 +1,11 @@
+﻿{
+    "start_utc":  "2026-12-07T19:23:13.2207663Z",
+    "end_utc":  "2026-12-07T20:33:03.2769980Z",
+    "outcome":  "stopped",
+    "positive_control":  true,
+    "ready":  true,
+    "event_count":  0,
+    "original_flags":  0,
+    "restore_attempted":  true,
+    "restored_verified":  true
+}

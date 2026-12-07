@@ -1,0 +1,23 @@
+{
+  "recorded_utc": "2026-12-07T20:01:51.892823+00:00",
+  "check": "CLIPBOARD-PASTE",
+  "settings_verified": "paste",
+  "indicator_verified": "glow",
+  "operator_report": "Sentence appeared automatically. Ctrl+V pasted folder. Operator undid that paste and saved.",
+  "saved_delta_matches_fictional_sentence": true,
+  "saved_delta": "The blue folder contains seven pages. ",
+  "session_log_records": [
+    {
+      "app_log_time": "2026-12-07 20:00:36",
+      "audio_seconds": 8.2,
+      "words": 6,
+      "mentions_typing": true,
+      "mentions_clipboard": true,
+      "mentions_kept": false,
+      "mentions_restoration": false
+    }
+  ],
+  "timing_ms": 473.6,
+  "scope": "Verified clipboard-preserving fallback in Paste mode. Delayed-rendering paste restoration is not demonstrated by this trial.",
+  "actual_delivery_path": "App log explicitly records (typed: the clipboard held other content). The app preserved the existing clipboard through its typing fallback while configured for Paste."
+}

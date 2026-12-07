@@ -1,0 +1,29 @@
+{
+  "curated_notepad_trials": 13,
+  "raw_observations": 32,
+  "raw_observations_not_assigned_to_curated_trials": 19,
+  "unassigned_raw_row_numbers_excluding_header": [
+    1,
+    9,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27
+  ],
+  "scope": "Raw helper observations include warm-ups, extra dictations, cancellation/quick-tap instructions, operator discussion and phase-boundary overlap. They remain in timing-observations.csv. A coordinator phase label alone is not a trial identity.",
+  "nonmeasured": "Browser switching, short-field recovery, and lost-target Notepad records have no reliable release-to-edit time. A recorded 0.0 ms during PAUSED is the same-poll artefact, not zero processing time.",
+  "notepad_count": "Thirteen identified Notepad dictation attempts, including two N09 repeats and the manually recovered long retry. Additional raw observations are not counted toward this lower bound."
+}

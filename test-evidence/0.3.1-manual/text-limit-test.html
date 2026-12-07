@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WinDictate — text length test</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 24px auto; padding: 0 24px; max-width: 1050px; font: 18px/1.5 system-ui,sans-serif; color: #182a3a; background:#f6f8fa; }
+h1 { margin: 0 0 8px; font-size: 28px; }
+p { margin: 8px 0 14px; }
+.phrase { padding: 14px; border-left: 5px solid #1e6091; background:white; font-size:22px; }
+.boxes { display:grid; grid-template-columns: 1fr 1fr; gap:20px; }
+section { padding:18px; background:white; border:1px solid #b8c6d1; border-radius:10px; }
+label { display:block; font-weight:650; }
+input, textarea { display:block; width:100%; padding:10px; font:20px/1.5 system-ui,sans-serif; border:2px solid #647b8b; border-radius:5px; margin:10px 0; }
+input:focus,textarea:focus { outline:3px solid #69a9d6; }
+textarea { height:150px; resize:vertical; }
+.count { font-size:16px; min-height:24px; }
+button { font:inherit; padding:9px 16px; margin-top:12px; }
+small { display:block; margin-top:12px; color:#475967; }
+@media(max-width:700px) { .boxes {grid-template-columns:1fr;} }
+</style>
+<h1>One final check: a short text box</h1>
+<p>Do both steps before replying in the chat. A new dictation replaces “Copy last dictation”.</p>
+<p class="phrase">The orange kite crossed the quiet garden before noon.</p>
+<div class="boxes">
+<section>
+<label for="limited">1. Short box — maximum 15 characters</label>
+<p>Click here. Hold Ctrl+Alt, read the sentence above, then release both keys. Leave whatever appears unchanged.</p>
+<input id="limited" type="text" maxlength="15" autocomplete="off" spellcheck="false" aria-describedby="short-count">
+<div class="count" id="short-count" aria-live="polite">0 / 15 characters</div>
+<p>Notice whether WinDictate shows a warning.</p>
+</section>
+<section>
+<label for="recovered">2. Full sentence — recovery check</label>
+<p>Right-click the WinDictate tray icon → <b>Copy last dictation</b>. Click this box and press Ctrl+V. Do this promptly.</p>
+<textarea id="recovered" autocomplete="off" spellcheck="false" aria-describedby="full-count"></textarea>
+<div class="count" id="full-count" aria-live="polite">0 characters</div>
+</section>
+</div>
+<button id="save" type="button">Save test result</button>
+<span id="saved" role="status"></span>
+<small>This local page has no network requests or form submission. Save records only these fictional test fields and their input-event details in a local JSON file. It does not read your clipboard or record speech.</small>
+<script>
+'use strict';
+const expected = 'The orange kite crossed the quiet garden before noon.';
+const shortBox = document.getElementById('limited');
+const fullBox = document.getElementById('recovered');
+const observations = [];
+for (const field of [shortBox, fullBox]) {
+  field.addEventListener('beforeinput', event => {
+    observations.push({event:'beforeinput',utc:new Date().toISOString(),field:field.id,input_type:event.inputType || null,value_length_before:field.value.length,incoming_text_length:typeof event.data === 'string' ? event.data.length : null});
+  });
+  field.addEventListener('input', event => {
+    observations.push({event:'input',utc:new Date().toISOString(),field:field.id,input_type:event.inputType || null,value_length_after:field.value.length});
+    document.getElementById(field === shortBox ? 'short-count' : 'full-count').textContent = field.value.length + (field === shortBox ? ' / 15 characters' : ' characters');
+  });
+}
+document.getElementById('save').addEventListener('click', () => {
+  const result = {schema:'windictate-local-length-test-v1',saved_utc:new Date().toISOString(),reference:expected,fixture:'HTML input maxlength=15 and unrestricted textarea',limit:shortBox.maxLength,limited_text:shortBox.value,limited_length:shortBox.value.length,recovered_text:fullBox.value,recovered_length:fullBox.value.length,recovered_matches_reference_ignoring_case_and_outer_space:fullBox.value.trim().toLowerCase() === expected.toLowerCase(),observations,limitations:'Field values and input events are browser measurements. WinDictate warnings, physical shortcut use and Copy last dictation selection require operator confirmation. No assumption about all application length limits.'};
+  const url = URL.createObjectURL(new Blob([JSON.stringify(result,null,2)+'\n'],{type:'application/json'}));
+  const anchor = document.createElement('a'); anchor.href=url; anchor.download='WinDictate-0.3.1-text-limit-result.json';
+  anchor.click(); setTimeout(() => URL.revokeObjectURL(url),30000);
+  document.getElementById('saved').textContent=' Result saved through the browser. Return to the chat when finished.';
+});
+</script>
+</html>

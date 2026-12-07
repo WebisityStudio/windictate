@@ -1,0 +1,137 @@
+[
+  {
+    "check": "V-08",
+    "result": "Pass",
+    "note": "Operator used the instructed physical shortcut and reported insertion. Scoped timing helper observed Ctrl+Alt release and a 61-character edit. See timing-observations.csv and accuracy.csv."
+  },
+  {
+    "check": "NP-P",
+    "result": "Pass",
+    "note": "Initial Paste mode, modern Notepad. N01 saved 11/11 reference words, one trailing space, no doubled spaces. See notepad-first-observation.json."
+  },
+  {
+    "check": "T-1",
+    "result": "Pass",
+    "note": "Operator saved the UAT invoice script in N02. Tool comparison matched 23/23 words; one trailing space, no doubled spaces; first edit 576.7 ms after final modifier release. See accuracy.csv and timing-observations.csv."
+  },
+  {
+    "check": "NP-T",
+    "result": "Pass",
+    "note": "The operator saw one insertion. Type mode verified in settings; N06 had two word substitutions, with first edit after 391.0 ms. Delivery passed; recognition differences remain in accuracy-errors.csv."
+  },
+  {
+    "check": "T-3",
+    "result": "Pass",
+    "note": "Two separate physical releases and insertions observed, 205.5 and 229.1 ms. Operator reported both sentences appeared in order. Saved text matched all 14 reference words across both dictations."
+  },
+  {
+    "check": "T-5",
+    "result": "Fail",
+    "note": "Duration objective met: 104.741 s physical hold. App retained 217 words for clipboard recovery; operator used Ctrl+V. Automatic delivery was not observed in this setup-affected run. See long-trial-note.json."
+  },
+  {
+    "check": "A-1",
+    "result": "Not tested",
+    "note": "Classic Outlook was not found in the checked paths or registrations. See environment.json and app-availability.json."
+  },
+  {
+    "check": "A-2",
+    "result": "Not tested",
+    "note": "New Outlook was not registered for the current user. See environment.json and app-availability.json."
+  },
+  {
+    "check": "A-4",
+    "result": "Not tested",
+    "note": "Teams was not found in the checked current-user installations. See environment.json and app-availability.json."
+  },
+  {
+    "check": "D-2",
+    "result": "Not tested",
+    "note": "No dock was established for this desktop session. See environment.json and app-availability.json."
+  },
+  {
+    "check": "H-5",
+    "result": "Not tested",
+    "note": "The specified Word application was not detected. Keyboard layout alone does not demonstrate physical AltGr behaviour. See environment.json and app-availability.json."
+  },
+  {
+    "check": "C-8",
+    "result": "Not tested",
+    "note": "The specified Word installation was not detected; browser or Notepad tests do not substitute for busy Word. See environment.json and app-availability.json."
+  },
+  {
+    "check": "F-2",
+    "result": "Not tested",
+    "note": "The specified classic Outlook client was not detected. See environment.json and app-availability.json."
+  },
+  {
+    "check": "A-3",
+    "result": "Not tested",
+    "note": "Word was not found in the checked paths or registrations. See environment.json and app-availability.json."
+  },
+  {
+    "check": "I-1",
+    "result": "Not tested",
+    "note": "Operator confirmed the Glass pill stayed visible during the 14.009-second utterance and displayed Notepad. Disappearance was not separately reported."
+  },
+  {
+    "check": "T-2",
+    "result": "Pass",
+    "note": "N03 had 28/28 reference words; 14.009 seconds held; 760.5 ms from release to first observed edit."
+  },
+  {
+    "check": "H-1",
+    "result": "Not tested",
+    "note": "Physical Ctrl+Alt produced the scripted text with a trailing space in Notepad. Operator confirmed the Glass pill remained visible and named Notepad. Individual transition icons were not separately observed."
+  },
+  {
+    "check": "H-2",
+    "result": "Pass",
+    "note": "Operator confirmed Esc cancelled the physical shortcut and inserted nothing. See file-check-H-2.json."
+  },
+  {
+    "check": "H-3",
+    "result": "Pass",
+    "note": "Operator saw no indicator and no text after a brief Ctrl+Alt tap. Saved fixtures unchanged."
+  },
+  {
+    "check": "I-3",
+    "result": "Pass",
+    "note": "Operator confirmed Edge glow while dictating. Glow setting independently read afterwards. Preview button was not separately observed. See clipboard-glow-observation.json."
+  },
+  {
+    "check": "V-12",
+    "result": "Not tested",
+    "note": "Operator confirmed retained clipboard marker in Type mode and Paste mode. The latter used typing fallback because the clipboard held other content. Full clipboard suite remains incomplete."
+  },
+  {
+    "check": "C-1",
+    "result": "Not tested",
+    "note": "Word unavailable. Notepad marker preservation passed using typing fallback in Paste mode. A native delayed-rendering paste and restore is still untested."
+  },
+  {
+    "check": "CLIPBOARD-PASTE",
+    "result": "Pass",
+    "note": "Paste mode selected. Log confirms typing fallback to preserve other clipboard content. Exact saved sentence, automatic insertion and marker preserved; Undo confirmed by operator."
+  },
+  {
+    "check": "T-4",
+    "result": "Pass",
+    "note": "Operator reported offline restart and automatic insertion. Process restart, model load and dictation were between disconnected adapter samples; all reference words matched; release-to-edit 432.1 ms; zero attributed network events; connection restored. See offline-result.json."
+  },
+  {
+    "check": "C-7",
+    "result": "Not tested",
+    "note": "Copy-last portion passed by operator observation. The timed expiry portion is pending. No net saved-file change was available for transcript scoring. See copy-last-result.json."
+  },
+  {
+    "check": "A-5",
+    "result": "Pass",
+    "note": "Confirmed local page in Microsoft Edge. Operator pasted exact resulting text and instrument output: original first, changed first, 4.29 s hold, 277 ms release-to-input. All six reference words match ignoring case and punctuation. See browser-dictations.json."
+  },
+  {
+    "check": "F-3",
+    "result": "Pass",
+    "note": "Observational procedure completed. Another field in the same browser window received text without warning, as documented. Original-field protection was not established. The earlier stricter assessment is recorded in browser-field-switch-result.json."
+  }
+]
