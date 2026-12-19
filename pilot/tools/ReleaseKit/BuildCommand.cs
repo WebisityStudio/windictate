@@ -210,7 +210,11 @@ public static class BuildCommand
         ctx.Say("Sanitisation scan of the whole package");
         Json.WriteUtf8Lf(Path.Combine(ctx.SubmissionDir, "05-Release", "BUILD-LOG.txt"),
             string.Join("\n", ctx.LogForPackage()) + "\n");
-        var findings = Sanitiser.Scan(ctx.SubmissionDir, options.Get("deny-file"));
+        var verifiedModelBinaries = ctx.Model.Files
+            .Where(f => f.FileName.EndsWith(".onnx", StringComparison.OrdinalIgnoreCase))
+            .Select(f => $"01-Runtime/win-x64/models/{f.FileName}")
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var findings = Sanitiser.Scan(ctx.SubmissionDir, options.Get("deny-file"), verifiedModelBinaries);
         Sanitiser.WriteReport(findings, Path.Combine(ctx.SubmissionDir, "05-Release", "SANITISATION-REPORT.md"), ctx);
         int blocking = findings.Count(f => f.Blocking);
         if (blocking > 0)

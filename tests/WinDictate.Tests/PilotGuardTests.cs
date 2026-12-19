@@ -242,6 +242,9 @@ public sealed class PilotGuardTests
         Assert.DoesNotContain("buildHost", packageCs);
         Assert.Contains("ONNXRUNTIME_VERSION", packageCs);
 
+        string sanitiserCs = File.ReadAllText(Path.Combine(Root, "pilot", "tools", "ReleaseKit", "Sanitiser.cs"));
+        Assert.Contains("IsVerifiedModelBinary", sanitiserCs);
+
         string installPs1 = File.ReadAllText(Path.Combine(Root, "pilot", "scripts", "Install-WinDictate.ps1"));
         Assert.Contains("Unexpected file(s) in win-x64", installPs1);
         Assert.Contains("ExitCode -ne 0", installPs1);

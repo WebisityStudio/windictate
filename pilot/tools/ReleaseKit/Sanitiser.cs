@@ -50,9 +50,10 @@ public static class Sanitiser
         return findings.Any(f => f.Blocking) ? 1 : 0;
     }
 
-    public static List<Finding> Scan(string root, string? denyFile)
+    public static List<Finding> Scan(string root, string? denyFile, IReadOnlySet<string>? verifiedModelBinaries = null)
     {
         var allowedHosts = AllowedHosts(root);
+        var pinnedModels = verifiedModelBinaries == null ? PinnedModelBinaries() : null;
         string[] privateTerms = denyFile != null && File.Exists(denyFile)
             ? File.ReadAllLines(denyFile).Select(l => l.Trim()).Where(l => l.Length >= 2 && !l.StartsWith('#')).ToArray()
             : Array.Empty<string>();
@@ -85,7 +86,7 @@ public static class Sanitiser
             {
                 ScanText(file, File.ReadAllText(full), findings, allowedHosts, privateTerms, machineMarkers);
             }
-            else
+            else if (!IsVerifiedModelBinary(file, full, verifiedModelBinaries, pinnedModels))
             {
                 ScanBinary(file, full, findings, privateTerms, machineMarkers);
             }
@@ -170,6 +171,43 @@ public static class Sanitiser
         host.EndsWith(".example.net", StringComparison.Ordinal) || host.EndsWith(".test", StringComparison.Ordinal) ||
         host.EndsWith(".invalid", StringComparison.Ordinal) || host.EndsWith(".example", StringComparison.Ordinal);
 
+    /// <summary>
+    /// Third-party ONNX model weights whose exact size and SHA-256 match pilot/model.json cannot
+    /// contain build-machine identifiers; scanning 600+ MB of INT8 tensor weights for short
+    /// usernames produces random byte collisions.
+    /// </summary>
+    private static bool IsVerifiedModelBinary(
+        string file,
+        string full,
+        IReadOnlySet<string>? preVerified,
+        IReadOnlyDictionary<string, ModelFileRecord>? pinnedModels)
+    {
+        if (!file.StartsWith("01-Runtime/win-x64/models/", StringComparison.OrdinalIgnoreCase) ||
+            !file.EndsWith(".onnx", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (preVerified != null)
+            return preVerified.Contains(file);
+        if (pinnedModels == null || !pinnedModels.TryGetValue(Path.GetFileName(file), out ModelFileRecord? expected))
+            return false;
+        return new FileInfo(full).Length == expected.SizeBytes &&
+               string.Equals(Hashing.Sha256Of(full), expected.Sha256, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static IReadOnlyDictionary<string, ModelFileRecord>? PinnedModelBinaries()
+    {
+        try
+        {
+            var model = ModelRecord.Load(BuildCommand.FindRoot());
+            return model.Files
+                .Where(f => f.FileName.EndsWith(".onnx", StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(f => f.FileName, StringComparer.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static void ScanBinary(string file, string full, List<Finding> findings, string[] privateTerms, string[] machineMarkers)
     {
         var needles = machineMarkers.Select(m => ("Build machine user or computer name", m))
@@ -216,7 +254,7 @@ public static class Sanitiser
         sb.AppendLine();
         sb.AppendLine($"- Files scanned: {FilesScanned} (plus {ArchiveEntriesScanned} text files inside the source snapshot ZIP)");
         sb.AppendLine($"- Private terms checked (supplied at build time, not recorded here): {PrivateTermCount}");
-        sb.AppendLine("- Build machine user and computer names: checked in every text file and every binary");
+        sb.AppendLine("- Build machine user and computer names: checked in every text file and every program binary (SHA-256-verified pinned ONNX model weights excluded from raw byte-substring matching)");
         sb.AppendLine("- Checks: personal Windows and home paths, network (UNC) paths, e-mail addresses, web addresses outside `pilot/sanitise-allowed-hosts.txt` (reserved example domains such as example.com are ignored), credential-like strings, sensitive file names, and the brief's keywords (API key, secret, password, token, connection string) for review");
         sb.AppendLine();
         var blocking = findings.Where(f => f.Blocking).ToList();
