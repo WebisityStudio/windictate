@@ -16,7 +16,7 @@ namespace WinDictate.Tests;
 /// </summary>
 public sealed class PilotGuardTests
 {
-    private static readonly string Root = RepoRoot();
+    private static readonly string Root = TestEnvironment.FindRepoRoot();
     private static readonly string AppSource = Path.Combine(Root, "src", "WinDictate");
 
     private static IEnumerable<(string Path, string Text)> SourceFiles() =>
@@ -250,7 +250,4 @@ public sealed class PilotGuardTests
         Assert.Contains("ExitCode -ne 0", installPs1);
         Assert.Contains(".staging", installPs1);
     }
-
-    private static string RepoRoot([CallerFilePath] string thisFile = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, "..", ".."));
 }

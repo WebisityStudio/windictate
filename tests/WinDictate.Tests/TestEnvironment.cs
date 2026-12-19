@@ -24,4 +24,22 @@ internal static class TestEnvironment
             try { Directory.Delete(DataDir, recursive: true); } catch { }
         };
     }
+
+    /// <summary>
+    /// Locates the repository root without relying on [CallerFilePath], which
+    /// ContinuousIntegrationBuild=true remaps to deterministic /_/... paths.
+    /// </summary>
+    internal static string FindRepoRoot([CallerFilePath] string thisFile = "")
+    {
+        foreach (string start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+        {
+            for (var dir = new DirectoryInfo(start); dir != null; dir = dir.Parent)
+            {
+                if (File.Exists(Path.Combine(dir.FullName, "WinDictate.sln")) &&
+                    File.Exists(Path.Combine(dir.FullName, "global.json")))
+                    return dir.FullName;
+            }
+        }
+        return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, "..", ".."));
+    }
 }

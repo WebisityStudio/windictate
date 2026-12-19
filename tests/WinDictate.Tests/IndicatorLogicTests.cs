@@ -289,6 +289,6 @@ public class IndicatorCuesTests
         Assert.True(failures.Count == 0, "No quiet wording for: " + string.Join(" | ", failures));
     }
 
-    private static string ControllerSourcePath([CallerFilePath] string thisFile = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, "..", "..", "src", "WinDictate", "Core", "DictationController.cs"));
+    private static string ControllerSourcePath() =>
+        Path.Combine(TestEnvironment.FindRepoRoot(), "src", "WinDictate", "Core", "DictationController.cs");
 }
