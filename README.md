@@ -1,8 +1,8 @@
 # WinDictate: Restricted Pilot build
 
-> **This branch (`restricted-pilot-build`) is the restricted pilot edition of WinDictate.** It is the open-source WinDictate with the network-related and retention-related features removed, for a controlled workplace pilot. The general version lives on `main`.
+> **This is the restricted pilot edition of WinDictate (Parakeet).** It is the open-source WinDictate with the network-related and retention-related features removed, for a controlled workplace pilot. The general version lives on `main`.
 
-**Local, push-to-talk dictation for Windows 11.** Hold **Ctrl+Alt**, speak, let go: the speech is recognised on the PC by a fixed Whisper model, and the text is inserted where the cursor is, in any application. Review it there before saving or sending.
+**Local, push-to-talk dictation for Windows 11.** Hold **Ctrl+Alt** (or **Right Ctrl**), speak, let go: the speech is recognised on the PC by a fixed **NVIDIA Parakeet TDT 0.6B v2 (INT8 ONNX)** model running on **Microsoft ONNX Runtime**, and the text is inserted where the cursor is, in any application. Review it there before saving or sending.
 
 ## What this edition does differently
 

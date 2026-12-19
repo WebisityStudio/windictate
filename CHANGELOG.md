@@ -1,11 +1,8 @@
 # Changelog
 
-## 0.2.0 Restricted Pilot (branch `restricted-pilot-build`)
+## 0.3.2 Restricted Pilot (Parakeet)
 
-The restricted pilot edition: AI cleanup, model download, transcript history,
-the model choice, keep-on-clipboard and start-with-Windows removed; one fixed,
-checksum-verified model shipped; clipboard always restored; pilot notice and
-About window added. Full notes: [pilot/release/CHANGELOG.md](pilot/release/CHANGELOG.md).
+The hardened restricted pilot edition using **NVIDIA Parakeet TDT 0.6B v2 (INT8 ONNX)** on **Microsoft ONNX Runtime**: AI cleanup, model download, transcript history, model choice, keep-on-clipboard and start-with-Windows removed; four pinned, SHA-256-verified model files shipped (with locked-handle verification for the 622 MiB encoder); clipboard always restored; pilot notice and About window added; reproducible locked builds and hardened installer. Full notes: [pilot/release/CHANGELOG.md](pilot/release/CHANGELOG.md).
 The entries below describe the general version this edition is based on.
 
 ## Unreleased

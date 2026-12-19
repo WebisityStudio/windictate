@@ -19,6 +19,7 @@ Restricted pilot build using **NVIDIA {{MODEL_DISPLAY_NAME}}** on **Microsoft ON
   - Generated `PilotModel` metadata at build time from `pilot/model.json` (`pilot/GeneratePilotModel.targets`) as a single source of truth (without embedding download URLs in the compiled binary).
   - Updated the upstream HuggingFace revision pointer in `pilot/model.json` from removed commit `0bbb45a33658` to tagged commit `d42ebff74ad2` (`onnx-asr-v0.13`), which hosts the exact byte-identical four Parakeet files (all four sizes and SHA-256 hashes unchanged), restoring clean builds without a pre-populated model cache.
   - Pinned GitHub Actions by commit SHA and runner version (`windows-2025`) with `--locked-mode` restores in `build.yml` and `ui-smoke.yml`.
+  - Excluded SHA-256-verified pinned ONNX model binaries from raw byte-substring matching in `ReleaseKit` `Sanitiser` (preventing random collisions on short build-machine usernames), and resolved test repository paths from runtime directories under `ContinuousIntegrationBuild=true`.
 - **Operational logging hygiene**: enforced 1 MB `windictate.log` rotation during runtime writes and restricted text/clipboard catch-path logging to exception type and HRESULT.
 
 ### Changed in 0.3.1 / 0.3.0 (Parakeet baseline)
