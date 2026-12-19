@@ -40,7 +40,9 @@ How to rebuild WinDictate Restricted Pilot {{VERSION}} from `{{SOURCE_ZIP}}` (co
 
 ## Reproducibility
 
-Same commit, same SDK, same locked packages and same model give the same program files: the build is deterministic and records no build-machine paths. Two things differ by design: the build time recorded in `WinDictate.dll` (shown in About) and in the manifest and documents. To reproduce a package byte for byte, pass the original build time: `-BuildDate {{BUILD_DATE}}` (ISO 8601).
+- **Reproducible source build:** The exact source commit, pinned .NET SDK (`global.json`), explicit package source mapping (`NuGet.config`), centrally managed versions (`Directory.Packages.props`), locked dependency hashes (`packages.lock.json`, restored with `--locked-mode` for the app, tests and `ReleaseKit`), and pinned model SHA-256 checksums (`pilot/model.json`) ensure repeatable builds from the same inputs.
+- **Deterministic timestamps and packaging:** By default `ReleaseKit` stamps the build with the commit timestamp (or `SOURCE_DATE_EPOCH` / `-BuildDate` when supplied), writes LF line endings for generated metadata files, omits host-OS fields from `RELEASE-MANIFEST.json`, and stores `.onnx` and `.zip` entries uncompressed with commit-time ZIP stamps.
+- **Byte-identical verification:** Do not assume bit-for-bit identity without verifying it on the target build OS. On the same OS and SDK, run two builds of the same commit into separate folders and compare `05-Release/SHA256SUMS.txt` and the final `.zip` SHA-256; cross-OS differences (for example Windows vs. macOS WPF resource compilation or ZIP compression) may still produce differing bytes even when every input is identical.
 
 Compare `01-Runtime/win-x64` file by file with `05-Release/SHA256SUMS.txt` of the original package.
 

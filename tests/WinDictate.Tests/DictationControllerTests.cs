@@ -5,10 +5,11 @@ using Xunit;
 namespace WinDictate.Tests;
 
 /// <summary>
-/// Drives the real DictationController with fakes for the microphone, Whisper,
+/// Drives the real DictationController with fakes for the microphone, speech engine,
 /// the clipboard/focused app and the overlay. Utterance "A" is transcribed as
 /// "Text A." and, with the default trailing space, inserted as "Text A. ".
 /// </summary>
+[Collection("DataDir")]
 public sealed class DictationControllerTests : IDisposable
 {
     // Short, but with slack for a busy CI runner: tests that check something does

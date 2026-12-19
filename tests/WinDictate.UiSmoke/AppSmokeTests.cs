@@ -236,7 +236,12 @@ public class AppSmokeTests
             .ToArray();
         foreach (string forbidden in new[] { "HttpClient", "WebClient", "Socket", "WhisperGgmlDownloader", "HttpRequestMessage" })
             Assert.DoesNotContain(typeNames, n => n.EndsWith("." + forbidden, StringComparison.Ordinal));
-        Ui.Note("no-network-references", $"checked: WinDictate.dll references {references.Length} assemblies and {typeNames.Length} types, none of them for networking or downloading");
+        var searchPaths = app.GetCustomAttributes(typeof(System.Runtime.InteropServices.DefaultDllImportSearchPathsAttribute), inherit: false)
+            .OfType<System.Runtime.InteropServices.DefaultDllImportSearchPathsAttribute>()
+            .SingleOrDefault();
+        Assert.NotNull(searchPaths);
+        Assert.Equal(System.Runtime.InteropServices.DllImportSearchPath.System32, searchPaths!.Paths);
+        Ui.Note("no-network-references", $"checked: WinDictate.dll references {references.Length} assemblies and {typeNames.Length} types, none of them for networking or downloading; Win32 P/Invokes restricted to System32");
     }
 
     /// <summary>This runner can run the speech engine: the checks the app makes at start-up pass here.</summary>

@@ -137,11 +137,115 @@ public sealed class PilotGuardTests
     [Fact]
     public void ThePackageVersionsAreLocked()
     {
-        string lockFile = Path.Combine(AppSource, "packages.lock.json");
-        Assert.True(File.Exists(lockFile), "src/WinDictate/packages.lock.json must be committed");
+        foreach (string lockFile in new[]
+                 {
+                     Path.Combine(AppSource, "packages.lock.json"),
+                     Path.Combine(Root, "tests", "WinDictate.Tests", "packages.lock.json"),
+                     Path.Combine(Root, "tests", "WinDictate.UiSmoke", "packages.lock.json"),
+                     Path.Combine(Root, "pilot", "tools", "ReleaseKit", "packages.lock.json")
+                 })
+            Assert.True(File.Exists(lockFile), $"{lockFile} must be committed");
+
         string csproj = File.ReadAllText(Path.Combine(AppSource, "WinDictate.csproj"));
         Assert.DoesNotContain("Version=\"*", csproj);
+
+        string cpm = File.ReadAllText(Path.Combine(Root, "Directory.Packages.props"));
+        Assert.Contains("<ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>", cpm);
+        Assert.DoesNotContain("Version=\"*", cpm);
+
+        string nugetConfig = File.ReadAllText(Path.Combine(Root, "NuGet.config"));
+        Assert.Contains("<clear />", nugetConfig);
+        Assert.Contains("<packageSourceMapping>", nugetConfig);
+
+        string buildProps = File.ReadAllText(Path.Combine(Root, "Directory.Build.props"));
+        Assert.Contains("<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>", buildProps);
+        Assert.Contains("<Deterministic>true</Deterministic>", buildProps);
+
         Assert.Contains("\"version\": \"10.0.404\"", File.ReadAllText(Path.Combine(Root, "global.json")));
+    }
+
+    [Fact]
+    public void NoWindowTitleReadingCode() =>
+        AssertAbsent("Window title reading API", Words("GetWindowTextW", "GetWindowTitle"));
+
+    [Fact]
+    public void FirstPartyWin32Imports_AreRestrictedToSystem32()
+    {
+        string hooks = File.ReadAllText(Path.Combine(AppSource, "UI", "Indicators", "AssemblyHooks.cs"));
+        Assert.Contains("DefaultDllImportSearchPaths(DllImportSearchPath.System32)", hooks);
+    }
+
+    [Fact]
+    public void ModelHashes_HaveSingleSourceOfTruthInModelJson()
+    {
+        string pilotModelCs = File.ReadAllText(Path.Combine(AppSource, "Core", "PilotModel.cs"));
+        Assert.DoesNotContain(PilotModel.Sha256, pilotModelCs, StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(Path.Combine(Root, "pilot", "GeneratePilotModel.targets")));
+    }
+
+    [Fact]
+    public void ThirdPartyNotices_MatchCentralPackageVersions()
+    {
+        string cpm = File.ReadAllText(Path.Combine(Root, "Directory.Packages.props"));
+        string notices = File.ReadAllText(Path.Combine(Root, "pilot", "compliance", "THIRD-PARTY-NOTICES.txt"));
+
+        string ortVersion = Regex.Match(cpm, @"Include=""Microsoft\.ML\.OnnxRuntime""\s+Version=""([^""]+)""").Groups[1].Value;
+        string naudioVersion = Regex.Match(cpm, @"Include=""NAudio\.WinMM""\s+Version=""([^""]+)""").Groups[1].Value;
+
+        Assert.False(string.IsNullOrWhiteSpace(ortVersion));
+        Assert.False(string.IsNullOrWhiteSpace(naudioVersion));
+        Assert.Contains($"Microsoft.ML.OnnxRuntime {ortVersion}", notices);
+        Assert.Contains($"NAudio.WinMM {naudioVersion}", notices);
+    }
+
+    [Fact]
+    public void GitHubWorkflows_PinActionsRunnersAndLockedRestore()
+    {
+        string workflowsDir = Path.Combine(Root, ".github", "workflows");
+        string[] files = Directory.GetFiles(workflowsDir, "*.yml");
+        Assert.NotEmpty(files);
+
+        var usesPattern = new Regex(@"^\s*-?\s*uses:\s*([^\s#]+)", RegexOptions.Multiline);
+        var shaPinned = new Regex(@"@[0-9a-f]{40}$");
+        var restoreLine = new Regex(@"dotnet\s+restore\b[^\r\n]*");
+
+        foreach (string file in files)
+        {
+            string text = File.ReadAllText(file);
+            string rel = Path.GetRelativePath(Root, file);
+            Assert.DoesNotContain("windows-latest", text);
+
+            foreach (Match m in usesPattern.Matches(text))
+            {
+                string action = m.Groups[1].Value;
+                Assert.True(shaPinned.IsMatch(action), $"{rel}: action '{action}' must be pinned to a 40-char commit SHA");
+            }
+
+            foreach (Match m in restoreLine.Matches(text))
+            {
+                Assert.Contains("--locked-mode", m.Value);
+            }
+        }
+    }
+
+    [Fact]
+    public void ReleaseKit_AndInstallScript_IncludeHardeningGuards()
+    {
+        string sbomCs = File.ReadAllText(Path.Combine(Root, "pilot", "tools", "ReleaseKit", "Sbom.cs"));
+        Assert.DoesNotContain("MIT (licence file in package)", sbomCs);
+        Assert.Contains("DetectLicenceFromText", sbomCs);
+
+        string hashingCs = File.ReadAllText(Path.Combine(Root, "pilot", "tools", "ReleaseKit", "Hashing.cs"));
+        Assert.Contains(".onnx", hashingCs);
+
+        string packageCs = File.ReadAllText(Path.Combine(Root, "pilot", "tools", "ReleaseKit", "Package.cs"));
+        Assert.DoesNotContain("buildHost", packageCs);
+        Assert.Contains("ONNXRUNTIME_VERSION", packageCs);
+
+        string installPs1 = File.ReadAllText(Path.Combine(Root, "pilot", "scripts", "Install-WinDictate.ps1"));
+        Assert.Contains("Unexpected file(s) in win-x64", installPs1);
+        Assert.Contains("ExitCode -ne 0", installPs1);
+        Assert.Contains(".staging", installPs1);
     }
 
     private static string RepoRoot([CallerFilePath] string thisFile = "") =>

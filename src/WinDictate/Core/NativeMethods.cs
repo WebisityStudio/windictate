@@ -136,32 +136,6 @@ internal static class NativeMethods
         return new InsertionTarget(window, focus);
     }
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern int GetWindowTextW(IntPtr hWnd, StringBuilder text, int count);
-
-    /// <summary>
-    /// Short title of a window for the overlay. For a window of this process
-    /// GetWindowText sends WM_GETTEXT, so call it on the UI thread (never on the
-    /// keyboard-hook thread); for other processes it reads the caption directly.
-    /// </summary>
-    public static string GetWindowTitle(IntPtr hwnd)
-    {
-        try
-        {
-            if (hwnd == IntPtr.Zero) return "the active window";
-            var sb = new StringBuilder(256);
-            GetWindowTextW(hwnd, sb, sb.Capacity);
-            var title = sb.ToString().Trim();
-            if (title.Length == 0) return "the active window";
-            if (title.Length > 40) title = title[..40] + "…";
-            return title;
-        }
-        catch
-        {
-            return "the active window";
-        }
-    }
-
     // ----- SendInput -----
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -382,16 +356,8 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern uint GetClipboardSequenceNumber();
 
-    // ----- Window styles (overlay) -----
-
-    public const int GWL_EXSTYLE = -20;
-    public const long WS_EX_NOACTIVATE = 0x08000000;
-    public const long WS_EX_TOOLWINDOW = 0x00000080;
-    public const long WS_EX_TRANSPARENT = 0x00000020;
+    // ----- Window styles -----
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     public static extern IntPtr GetWindowLongPtrW(IntPtr hWnd, int nIndex);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
-    public static extern IntPtr SetWindowLongPtrW(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
 }

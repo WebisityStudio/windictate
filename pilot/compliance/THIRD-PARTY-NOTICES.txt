@@ -17,7 +17,7 @@ submission package).
 2. NVIDIA Parakeet TDT 0.6B v2 model weights (encoder-model.int8.onnx, decoder_joint-model.int8.onnx, vocab.txt)
    By: NVIDIA Corporation
    Upstream source: https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2 (revision c00e38779b028d48624b08ab3d9909952db43901)
-   Pinned ONNX export: https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx (revision 0bbb45a3365852604aef28b538a8f066f4ccaa85)
+   Pinned ONNX export: https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx (revision d42ebff74ad2e495ee3b64dabafa5950b30307d0, tag onnx-asr-v0.13)
    Licence: Creative Commons Attribution 4.0 International (CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/)
    Changes made: Upstream NeMo weights were exported to ONNX and dynamically quantised to INT8 for CPU execution.
    Purpose: Fixed English speech recognition model.

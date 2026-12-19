@@ -29,7 +29,7 @@ catch (ReleaseException ex)
 
 static int Usage()
 {
-    Console.Error.WriteLine("Usage: ReleaseKit build --out <folder> [--model <file>] [--allow-dirty] [--skip-tests] [--deny-file <file>]");
+    Console.Error.WriteLine("Usage: ReleaseKit build --out <folder> [--model <folder>] [--build-date <iso8601>] [--branch <name>] [--allow-dirty] [--skip-tests] [--deny-file <file>]");
     Console.Error.WriteLine("       ReleaseKit verify --path <folder>");
     Console.Error.WriteLine("       ReleaseKit sanitise --path <folder> [--deny-file <file>]");
     return 2;

@@ -62,8 +62,14 @@ public static class Json
     public static readonly JsonSerializerOptions Readable = new()
     {
         WriteIndented = true,
+        NewLine = "\n",
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
+
+    public static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
+    public static void WriteUtf8Lf(string path, string text) =>
+        File.WriteAllText(path, text.Replace("\r\n", "\n"), Utf8NoBom);
 }
 
 /// <summary>Everything the later steps need to know about this release.</summary>
@@ -78,9 +84,10 @@ public sealed class ReleaseContext
     public required bool Dirty { get; init; }
     public required string OutputRoot { get; init; }
     public required ModelRecord Model { get; init; }
+    public required string BranchName { get; init; }
     public string RepositoryUrl { get; init; } = "https://github.com/WebisityStudio/windictate";
-    public string BranchName { get; init; } = "restricted-pilot-parakeet";
     public string RuntimeVersion { get; set; } = "";
+    public string OnnxRuntimeVersion { get; set; } = "";
     public string WorkDir => Path.Combine(OutputRoot, "_work");
     public string PackageName => $"WinDictate-Restricted-Pilot-{Version}-Submission";
     public string SubmissionDir => Path.Combine(OutputRoot, PackageName);
@@ -97,9 +104,9 @@ public sealed class ReleaseContext
     }
 
     /// <summary>
-    /// The build log as it goes into the package: without clock times (so the
-    /// same commit and build date give a byte-identical package) and with the
-    /// build machine's folders replaced by placeholders.
+    /// The build log as it goes into the package: without clock times (so repeated
+    /// builds of the same commit produce the same log) and with the build machine's
+    /// folders replaced by placeholders.
     /// </summary>
     public IEnumerable<string> LogForPackage()
     {
@@ -108,17 +115,23 @@ public sealed class ReleaseContext
         {
             string untimed = Regex.Replace(line, @"^\d\d:\d\d:\d\d ", "");
             string clean = untimed.Replace(OutputRoot, "<output>", StringComparison.OrdinalIgnoreCase)
-                               .Replace(Root, "<repo>", StringComparison.OrdinalIgnoreCase);
-            if (home.Length > 3) clean = clean.Replace(home, "<home>", StringComparison.OrdinalIgnoreCase);
+                               .Replace(Root, "<repo>", StringComparison.OrdinalIgnoreCase)
+                               .Replace('\\', '/');
+            if (home.Length > 3)
+            {
+                string homeSlash = home.Replace('\\', '/');
+                clean = clean.Replace(home, "<home>", StringComparison.OrdinalIgnoreCase)
+                             .Replace(homeSlash, "<home>", StringComparison.OrdinalIgnoreCase);
+            }
             yield return clean;
         }
     }
 }
 
 /// <summary>
-/// The whole release, in the order the brief sets out: clean commit, locked
-/// restore, tests, self-contained publish, fixed model, source snapshot,
-/// package structure, SBOM, manifest, sanitisation, hashes, final ZIP.
+/// The whole release, in order: clean commit, pinned SDK, locked restore,
+/// tests, self-contained publish, fixed model, source snapshot, package
+/// structure, SBOM, manifest, sanitisation, hashes, final ZIP.
 /// </summary>
 public static class BuildCommand
 {
@@ -135,6 +148,8 @@ public static class BuildCommand
 
         string commit = Run(root, "git", "rev-parse HEAD").Trim();
         var commitDate = DateTimeOffset.Parse(Run(root, "git", "log -1 --format=%cI HEAD").Trim(), CultureInfo.InvariantCulture);
+        string branch = ResolveBranch(root, options.Get("branch"));
+        DateTimeOffset buildDate = ResolveBuildDate(options.Get("build-date"), commitDate);
         string pinnedSdk = PinnedSdk(root);
         string sdk = Run(root, "dotnet", "--version").Trim();
         if (sdk != pinnedSdk)
@@ -146,17 +161,16 @@ public static class BuildCommand
             Version = ProjectVersion(root),
             Commit = commit,
             CommitDate = commitDate,
-            BuildDate = options.Get("build-date") is { } fixedDate
-                ? DateTimeOffset.Parse(fixedDate, CultureInfo.InvariantCulture)
-                : DateTimeOffset.UtcNow,
+            BuildDate = buildDate,
             SdkVersion = sdk,
             Dirty = dirty,
             OutputRoot = output,
-            Model = ModelRecord.Load(root)
+            Model = ModelRecord.Load(root),
+            BranchName = branch
         };
 
         ctx.Say($"WinDictate Restricted Pilot {ctx.Version} ({ctx.Model.DisplayName}) from commit {commit}{(dirty ? " (UNCOMMITTED CHANGES: dry run only)" : "")}");
-        ctx.Say($".NET SDK {sdk}; output {output}");
+        ctx.Say($".NET SDK {sdk}; branch {branch}; build timestamp {buildDate.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}; output {output}");
 
         if (Directory.Exists(ctx.SubmissionDir) || File.Exists(ctx.ZipPath))
             throw new ReleaseException($"{ctx.PackageName} already exists in {output}. A frozen package is never overwritten: use an empty output folder.");
@@ -182,6 +196,7 @@ public static class BuildCommand
             $"-p:SourceRevisionId={commit} -p:BuildDateUtc={ctx.BuildDate.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ} " +
             $"-o \"{publish}\"", ctx);
         ctx.RuntimeVersion = RuntimePackVersion(publish);
+        ctx.OnnxRuntimeVersion = PackageVersionFromDeps(publish, "Microsoft.ML.OnnxRuntime");
         CheckPublishOutput(publish, ctx);
 
         string modelDir = await ModelFile.ObtainAllAsync(ctx, options.Get("model"));
@@ -193,7 +208,8 @@ public static class BuildCommand
         Package.Assemble(ctx, publish, modelDir, sourceZip);
 
         ctx.Say("Sanitisation scan of the whole package");
-        File.WriteAllLines(Path.Combine(ctx.SubmissionDir, "05-Release", "BUILD-LOG.txt"), ctx.LogForPackage());
+        Json.WriteUtf8Lf(Path.Combine(ctx.SubmissionDir, "05-Release", "BUILD-LOG.txt"),
+            string.Join("\n", ctx.LogForPackage()) + "\n");
         var findings = Sanitiser.Scan(ctx.SubmissionDir, options.Get("deny-file"));
         Sanitiser.WriteReport(findings, Path.Combine(ctx.SubmissionDir, "05-Release", "SANITISATION-REPORT.md"), ctx);
         int blocking = findings.Count(f => f.Blocking);
@@ -207,7 +223,7 @@ public static class BuildCommand
         ctx.Say("Creating the final ZIP");
         Hashing.CreateZip(ctx.SubmissionDir, ctx.ZipPath, ctx.CommitDate);
         string zipHash = Hashing.Sha256Of(ctx.ZipPath);
-        File.WriteAllText(ctx.ZipPath + ".sha256", $"{zipHash}  {Path.GetFileName(ctx.ZipPath)}\n");
+        Json.WriteUtf8Lf(ctx.ZipPath + ".sha256", $"{zipHash}  {Path.GetFileName(ctx.ZipPath)}\n");
         ctx.Say($"{Path.GetFileName(ctx.ZipPath)}  SHA-256 {zipHash}  ({new FileInfo(ctx.ZipPath).Length / 1024 / 1024} MB)");
         if (dirty) ctx.Say("REMINDER: built from uncommitted changes. Do not submit this package.");
         return 0;
@@ -237,16 +253,43 @@ public static class BuildCommand
         return m.Success ? m.Groups[1].Value : throw new ReleaseException("No <Version> in WinDictate.csproj.");
     }
 
+    private static DateTimeOffset ResolveBuildDate(string? explicitDate, DateTimeOffset commitDate)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitDate))
+            return DateTimeOffset.Parse(explicitDate, CultureInfo.InvariantCulture);
+
+        string? epoch = Environment.GetEnvironmentVariable("SOURCE_DATE_EPOCH");
+        if (!string.IsNullOrWhiteSpace(epoch) &&
+            long.TryParse(epoch.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long seconds))
+            return DateTimeOffset.FromUnixTimeSeconds(seconds);
+
+        return commitDate;
+    }
+
+    private static string ResolveBranch(string root, string? explicitBranch)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitBranch)) return explicitBranch.Trim();
+        string gitBranch = Run(root, "git", "rev-parse --abbrev-ref HEAD").Trim();
+        if (!string.IsNullOrWhiteSpace(gitBranch) && gitBranch != "HEAD") return gitBranch;
+        string? ciRef = Environment.GetEnvironmentVariable("GITHUB_REF_NAME");
+        return !string.IsNullOrWhiteSpace(ciRef) ? ciRef.Trim() : "detached";
+    }
+
     /// <summary>The .NET runtime version the publish bundled, from WinDictate.deps.json.</summary>
-    private static string RuntimePackVersion(string publish)
+    private static string RuntimePackVersion(string publish) =>
+        PackageVersionFromDeps(publish, "runtimepack.Microsoft.NETCore.App.Runtime.win-x64");
+
+    /// <summary>The resolved version of a package or runtime pack in WinDictate.deps.json.</summary>
+    private static string PackageVersionFromDeps(string publish, string packageId)
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(publish, "WinDictate.deps.json")));
+        string prefix = packageId + "/";
         foreach (var library in doc.RootElement.GetProperty("libraries").EnumerateObject())
         {
-            if (library.Name.StartsWith("runtimepack.Microsoft.NETCore.App.Runtime.win-x64/", StringComparison.Ordinal))
-                return library.Name[(library.Name.IndexOf('/') + 1)..];
+            if (library.Name.StartsWith(prefix, StringComparison.Ordinal))
+                return library.Name[prefix.Length..];
         }
-        throw new ReleaseException("The publish output does not record its .NET runtime pack.");
+        throw new ReleaseException($"The publish output does not record {packageId} in WinDictate.deps.json.");
     }
 
     /// <summary>The program folder must hold exactly what the pilot ships, and nothing that was ruled out.</summary>
@@ -263,8 +306,15 @@ public static class BuildCommand
         if (libs.Length > 0) throw new ReleaseException("Static import libraries (.lib) are in the publish output: " + string.Join(", ", libs.Select(Path.GetFileName)));
         string[] pdbs = Directory.GetFiles(publish, "*.pdb", SearchOption.AllDirectories);
         if (pdbs.Length > 0) throw new ReleaseException("Debug symbol files are in the publish output: " + string.Join(", ", pdbs.Select(Path.GetFileName)));
+
+        string notices = File.ReadAllText(Path.Combine(publish, "THIRD-PARTY-NOTICES.txt"));
+        if (!notices.Contains($"Microsoft.ML.OnnxRuntime {ctx.OnnxRuntimeVersion}", StringComparison.Ordinal))
+            throw new ReleaseException($"THIRD-PARTY-NOTICES.txt does not list Microsoft.ML.OnnxRuntime {ctx.OnnxRuntimeVersion}.");
+        if (!notices.Contains($".NET {ctx.RuntimeVersion}", StringComparison.Ordinal))
+            throw new ReleaseException($"THIRD-PARTY-NOTICES.txt does not list .NET {ctx.RuntimeVersion}.");
+
         int files = Directory.GetFiles(publish, "*", SearchOption.AllDirectories).Length;
-        ctx.Say($"Program folder: {files} files, .NET runtime {ctx.RuntimeVersion}");
+        ctx.Say($"Program folder: {files} files, .NET runtime {ctx.RuntimeVersion}, ONNX Runtime {ctx.OnnxRuntimeVersion}");
     }
 
     /// <summary>Runs a command in <paramref name="workingDir"/>; throws if it fails. Returns its standard output.</summary>
@@ -339,7 +389,10 @@ public static class ModelFile
                 string partial = path + ".part";
                 using (var response = await http.GetAsync(item.Url, HttpCompletionOption.ResponseHeadersRead))
                 {
-                    response.EnsureSuccessStatusCode();
+                    if (!response.IsSuccessStatusCode)
+                        throw new ReleaseException(
+                            $"Could not download {item.FileName} from {item.Url} (HTTP {(int)response.StatusCode} {response.ReasonPhrase}). " +
+                            "Supply a pre-verified local folder with --model <folder> for offline builds.");
                     await using var source = await response.Content.ReadAsStreamAsync();
                     await using var target = File.Create(partial);
                     await source.CopyToAsync(target);

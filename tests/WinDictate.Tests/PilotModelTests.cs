@@ -94,4 +94,81 @@ public sealed class PilotModelTests : IDisposable
         Assert.Equal(new[] { "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll" },
             SystemCheck.RequiredRuntimeLibraries);
     }
+
+    [Fact]
+    public void ReadAndVerifyFile_ReturnsVerifiedBytes_AndRejectsInvalidFiles()
+    {
+        var (path, size, hash) = FakeFile("verified-model-bytes");
+        var (ok, bytes) = PilotModel.ReadAndVerifyFile(path, size, hash);
+        Assert.Equal(ModelCheck.Ok, ok);
+        Assert.NotNull(bytes);
+        Assert.Equal("verified-model-bytes"u8.ToArray(), bytes);
+
+        var (missing, missingBytes) = PilotModel.ReadAndVerifyFile(Path.Combine(_dir, "nope.onnx"), size, hash);
+        Assert.Equal(ModelCheck.Missing, missing);
+        Assert.Null(missingBytes);
+
+        var (wrongSize, wrongSizeBytes) = PilotModel.ReadAndVerifyFile(path, size + 1, hash);
+        Assert.Equal(ModelCheck.WrongSize, wrongSize);
+        Assert.Null(wrongSizeBytes);
+
+        string otherHash = Convert.ToHexStringLower(SHA256.HashData("other"u8.ToArray()));
+        var (wrongHash, wrongHashBytes) = PilotModel.ReadAndVerifyFile(path, size, otherHash);
+        Assert.Equal(ModelCheck.WrongHash, wrongHash);
+        Assert.Null(wrongHashBytes);
+    }
+
+    [Fact]
+    public void OpenAndVerifyLocked_ReturnsOpenHandle_AndRejectsInvalidFiles()
+    {
+        var (path, size, hash) = FakeFile("locked-encoder-bytes");
+        var (ok, handle) = PilotModel.OpenAndVerifyLocked(path, size, hash);
+        Assert.Equal(ModelCheck.Ok, ok);
+        Assert.NotNull(handle);
+        using (handle)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(handle!.VerifiedPath));
+            Assert.True(File.Exists(handle.VerifiedPath));
+            // On Windows, FileShare.Read prevents concurrent write/exclusive open while the handle is held.
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.Throws<IOException>(() =>
+                    new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None));
+            }
+        }
+
+        // After disposing the handle, the file is unlocked again.
+        using (var writer = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None))
+        {
+            Assert.True(writer.CanWrite);
+        }
+
+        var (missing, missingHandle) = PilotModel.OpenAndVerifyLocked(Path.Combine(_dir, "nope.onnx"), size, hash);
+        Assert.Equal(ModelCheck.Missing, missing);
+        Assert.Null(missingHandle);
+
+        var (wrongSize, wrongSizeHandle) = PilotModel.OpenAndVerifyLocked(path, size + 1, hash);
+        Assert.Equal(ModelCheck.WrongSize, wrongSize);
+        Assert.Null(wrongSizeHandle);
+
+        string otherHash = Convert.ToHexStringLower(SHA256.HashData("tampered"u8.ToArray()));
+        var (wrongHash, wrongHashHandle) = PilotModel.OpenAndVerifyLocked(path, size, otherHash);
+        Assert.Equal(ModelCheck.WrongHash, wrongHash);
+        Assert.Null(wrongHashHandle);
+    }
+
+    [Theory]
+    [InlineData(@"\\?\C:\Programs\WinDictate\models\encoder-model.int8.onnx", @"C:\Programs\WinDictate\models\encoder-model.int8.onnx")]
+    [InlineData(@"\\?\UNC\server\share\models\encoder-model.int8.onnx", @"\\server\share\models\encoder-model.int8.onnx")]
+    [InlineData(@"C:\Plain\path.onnx", @"C:\Plain\path.onnx")]
+    [InlineData("", "")]
+    public void NormalizeWindowsFinalPath_HandlesDosUncAndPlainPaths(string raw, string expected) =>
+        Assert.Equal(expected, PilotModel.NormalizeWindowsFinalPath(raw));
+
+    [Fact]
+    public void NormalizeWindowsFinalPath_PreservesExtendedPrefixForLongPaths()
+    {
+        string longPath = @"\\?\C:\" + new string('a', 260) + @"\encoder-model.int8.onnx";
+        Assert.Equal(longPath, PilotModel.NormalizeWindowsFinalPath(longPath));
+    }
 }

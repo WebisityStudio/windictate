@@ -15,7 +15,7 @@ WinDictate Restricted Pilot {{VERSION}}, commit `{{COMMIT_SHORT}}`. Each control
 
 | Control | Enforcement | Verification |
 |---|---|---|
-| Only the approved model is loaded | Size and SHA-256 compiled into the program (`{{MODEL_SHA256}}`), checked before every load | Unit tests `PilotModelTests.*`, `TranscriberTests.ModelThatIsNotTheApprovedFile_IsNotLoaded`; UAT M-1, M-2 |
+| Only the approved model is loaded | Size and SHA-256 generated from `pilot/model.json` into the compiled program (`{{MODEL_SHA256}}`); small files loaded directly from verified memory bytes, encoder verified under an open `FileShare.Read` handle + canonical path; reload path uses the same verified loader | Unit tests `PilotModelTests.*`, `TranscriberTests.*`; UAT M-1, M-2 |
 | Missing or altered model fails clearly | The program shows the reason and exits | Unit test `ModelFailingItsCheck_IsReportedOnce_AndNothingIsInserted`; UAT M-1, M-2 |
 | Model provenance recorded | `pilot/model.json`: repository, pinned revision, size, SHA-256, licence | Release tool verifies the file against it; `04-Compliance/MODEL-SOURCE-LICENCE-AND-HASH.md` |
 
@@ -66,8 +66,8 @@ WinDictate Restricted Pilot {{VERSION}}, commit `{{COMMIT_SHORT}}`. Each control
 | Control | Detail |
 |---|---|
 | Pinned toolchain | .NET SDK {{SDK_VERSION}} (`global.json`, roll-forward disabled); .NET runtime {{RUNTIME_VERSION}}, the latest security release at build time |
-| Locked dependencies | `packages.lock.json` for every project; restore in locked mode |
-| Minimal dependencies | NAudio reduced to the waveIn part; native speech engine for x64 only; the release tool uses no packages |
+| Locked dependencies | `NuGet.config` package source mapping, `Directory.Packages.props` central versions, `packages.lock.json` for every project (including `ReleaseKit`); restore in locked mode |
+| Minimal dependencies | NAudio reduced to the waveIn part; native speech engine for x64 only; first-party Win32 P/Invokes restricted to `System32`; the release tool uses no packages |
 | Deterministic, symbol-free build | No PDBs or build-machine paths in the output |
 | SBOM | CycloneDX 1.5 (`04-Compliance/SBOM.cdx.json`) and CSV; every shipped file mapped to a component |
 | Hashes | SHA-256 of every file (`05-Release/SHA256SUMS.txt`) and of the ZIP |

@@ -181,10 +181,7 @@ public static class Sbom
             XElement? meta = nuspec.Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "metadata");
             string? Get(string name) => meta?.Elements().FirstOrDefault(e => e.Name.LocalName == name)?.Value.Trim();
             XElement? licenceElement = meta?.Elements().FirstOrDefault(e => e.Name.LocalName == "license");
-            licence = licenceElement?.Attribute("type")?.Value == "expression" ? licenceElement.Value.Trim()
-                    : licenceElement != null ? "MIT (licence file in package)" : "UNKNOWN";
-            if (id.StartsWith("Microsoft.ML.OnnxRuntime", StringComparison.Ordinal) && licence.StartsWith("MIT", StringComparison.Ordinal))
-                licence = "MIT";
+            licence = ResolveLicence(id, version, folder, licenceElement);
             XElement? repo = meta?.Elements().FirstOrDefault(e => e.Name.LocalName == "repository");
             url = repo?.Attribute("url")?.Value is { Length: > 0 } repoUrl
                 ? repoUrl + (repo.Attribute("commit")?.Value is { Length: > 0 } c ? $" (commit {c})" : "")
@@ -204,6 +201,49 @@ public static class Sbom
             Purpose = PurposeOf(id, description), Purl = $"pkg:nuget/{id}@{version}", PackageSha512 = sha512,
             Shipped = scope == "Runtime", Scope = scope
         };
+    }
+
+    internal static string ResolveLicence(string id, string version, string packageFolder, XElement? licenceElement)
+    {
+        if (licenceElement == null)
+            throw new ReleaseException($"Package {id} {version} has no <license> metadata in its .nuspec.");
+
+        string? type = licenceElement.Attribute("type")?.Value?.Trim();
+        string value = licenceElement.Value.Trim();
+        if (string.Equals(type, "expression", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrEmpty(value))
+                throw new ReleaseException($"Package {id} {version} has an empty <license type=\"expression\"> element.");
+            return value;
+        }
+
+        if (string.Equals(type, "file", StringComparison.OrdinalIgnoreCase))
+        {
+            string licencePath = Path.Combine(packageFolder, value.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(licencePath))
+                throw new ReleaseException($"Package {id} {version} references licence file '{value}', which was not found in the NuGet cache.");
+
+            string detected = DetectLicenceFromText(File.ReadAllText(licencePath));
+            if (detected.Length == 0)
+                throw new ReleaseException($"Package {id} {version} licence file '{value}' could not be matched to a known SPDX identifier; review and map it explicitly.");
+            return detected;
+        }
+
+        throw new ReleaseException($"Package {id} {version} has unsupported <license type=\"{type}\"> metadata.");
+    }
+
+    internal static string DetectLicenceFromText(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+        if (text.Contains("Permission is hereby granted, free of charge", StringComparison.OrdinalIgnoreCase) &&
+            text.Contains("THE SOFTWARE IS PROVIDED \"AS IS\"", StringComparison.OrdinalIgnoreCase))
+            return "MIT";
+        if (text.Contains("Apache License", StringComparison.OrdinalIgnoreCase) &&
+            text.Contains("Version 2.0", StringComparison.OrdinalIgnoreCase))
+            return "Apache-2.0";
+        if (text.Contains("Redistribution and use in source and binary forms", StringComparison.OrdinalIgnoreCase))
+            return text.Contains("Neither the name of", StringComparison.OrdinalIgnoreCase) ? "BSD-3-Clause" : "BSD-2-Clause";
+        return "";
     }
 
     private static string PurposeOf(string id, string description) => id switch
@@ -285,7 +325,7 @@ public static class Sbom
             },
             ["components"] = new JsonArray(components.Where(c => !(c.Type == "application" && c.Shipped)).Select(c => (JsonNode)ToJson(c)).ToArray())
         };
-        File.WriteAllText(path, root.ToJsonString(Json.Readable) + "\n");
+        Json.WriteUtf8Lf(path, root.ToJsonString(Json.Readable) + "\n");
     }
 
     private static JsonObject ToJson(Component c)
@@ -338,7 +378,7 @@ public static class Sbom
                 c.Files.Count.ToString(), c.Sha256 ?? c.PackageSha512 ?? "", UpdateOwner
             }.Select(Csv)));
         }
-        File.WriteAllText(path, sb.ToString());
+        Json.WriteUtf8Lf(path, sb.ToString());
     }
 
     public static void WriteInventory(List<Component> components, ReleaseContext ctx, string runtimeDir, string path)
@@ -360,11 +400,11 @@ public static class Sbom
             long bytes = c.Files.Sum(f => new FileInfo(Path.Combine(runtimeDir, f)).Length);
             sb.AppendLine($"### {Md(c.Name)} {Md(c.Version)} ({c.Files.Count} files, {bytes / 1024.0 / 1024.0:F1} MB)");
             sb.AppendLine();
-            foreach (string f in c.Files) sb.AppendLine($"- `{f}`");
+            foreach (string f in c.Files.OrderBy(x => x, StringComparer.Ordinal)) sb.AppendLine($"- `{f}`");
             sb.AppendLine();
         }
         sb.AppendLine("SHA-256 hashes of every file are in `05-Release/SHA256SUMS.txt`.");
-        File.WriteAllText(path, sb.ToString());
+        Json.WriteUtf8Lf(path, sb.ToString());
     }
 
     private static string Csv(string value) =>

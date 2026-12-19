@@ -23,10 +23,10 @@ The one speech recognition model in WinDictate Restricted Pilot {{VERSION}}.
 ## How the hashes are established and enforced
 
 1. Each SHA-256 above is the verified hash of the file at the pinned commit `{{MODEL_REVISION}}`.
-2. Every file's name, size and SHA-256 are recorded in two places: `pilot/model.json`, which the release tool uses, and `src/WinDictate/Core/PilotModel.cs`, compiled into the program. A unit test fails the build if they differ.
+2. Every file's name, size and SHA-256 are defined once in `pilot/model.json`; at build time `pilot/GeneratePilotModel.targets` generates `PilotModel.g.cs` (without download URLs) into the compiled program, and a unit test verifies that the compiled constants match `pilot/model.json`.
 3. The release tool obtains the files from the pinned revision (or a local copy passed with `-Model`) and refuses to package them unless every file's size and SHA-256 match.
 4. Every packaged file is listed in `05-Release/SHA256SUMS.txt`.
-5. WinDictate checks every file's size and SHA-256 again **every time it starts**, before loading any ONNX session. If any file is missing or differs, nothing is loaded: the program explains which file failed and exits.
+5. WinDictate verifies every file's exact byte length and SHA-256 **every time it loads** (both at startup and on any thread-count reload). Small files (`nemo128.onnx`, `decoder_joint-model.int8.onnx`, `vocab.txt`) are read once into memory, verified by SHA-256 and loaded directly from those verified bytes; the 622 MiB `encoder-model.int8.onnx` is verified on an open `FileShare.Read` handle that blocks concurrent writes, deletes or renames on Windows NTFS while ONNX Runtime loads the handle's canonical path. If any file is missing, altered or replaced, nothing is loaded: the program explains which file failed and exits.
 
 ## Verify it yourself
 

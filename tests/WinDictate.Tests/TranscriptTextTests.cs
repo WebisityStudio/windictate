@@ -19,7 +19,7 @@ public class TranscriptTextTests
         Assert.Equal(expected, TranscriptText.StripAnnotations(raw));
 
     [Theory]
-    // Whisper non-speech annotations are removed, with no stray spaces left.
+    // Non-speech annotations are removed, with no stray spaces left.
     [InlineData("[BLANK_AUDIO]", "")]
     [InlineData(" [MUSIC] ", "")]
     [InlineData("[ Silence ]", "")]

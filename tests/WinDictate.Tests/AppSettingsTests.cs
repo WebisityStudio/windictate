@@ -3,6 +3,7 @@ using Xunit;
 
 namespace WinDictate.Tests;
 
+[Collection("DataDir")]
 public class AppSettingsTests
 {
     // A settings.json as written by v0.1.3 (AppSettings.Save writes every property).

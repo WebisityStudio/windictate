@@ -74,7 +74,7 @@ public class SpeechGateTests
     public void NoisyRoom_IsNeverRejectedByTheGate()
     {
         // The gate only drops clips with no voice; in steady noise above the
-        // threshold it lets Whisper decide rather than risk dropping speech.
+        // threshold it lets the speech engine decide rather than risk dropping speech.
         Assert.True(Gate(Clip((2, 0.006))));
     }
 

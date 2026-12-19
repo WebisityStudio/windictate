@@ -35,7 +35,21 @@ public class PilotPackageTests
         var clock = Stopwatch.StartNew();
         ModelVerification check = PilotModel.VerifyDirectory(Path.Combine(runtime, "models"));
         Assert.Equal(ModelCheck.Ok, check.Check);
-        Ui.Note("packaged-model", $"checked: all {PilotModel.Files.Count} files for {PilotModel.Name} in the package pass the program's size and SHA-256 check ({clock.ElapsedMilliseconds} ms)");
+
+        // Verify the locked-handle path used for the 622 MiB encoder blocks concurrent writes on Windows NTFS.
+        string encoderPath = Path.Combine(runtime, "models", PilotModel.EncoderFileName);
+        PilotModelFile encoderRecord = PilotModel.GetFileRecord(PilotModel.EncoderFileName);
+        var (lockedCheck, locked) = PilotModel.OpenAndVerifyLocked(encoderPath, encoderRecord.SizeBytes, encoderRecord.Sha256);
+        Assert.Equal(ModelCheck.Ok, lockedCheck);
+        Assert.NotNull(locked);
+        using (locked)
+        {
+            Assert.True(File.Exists(locked!.VerifiedPath));
+            Assert.Throws<IOException>(() =>
+                new FileStream(encoderPath, FileMode.Open, FileAccess.Write, FileShare.None));
+        }
+
+        Ui.Note("packaged-model", $"checked: all {PilotModel.Files.Count} files for {PilotModel.Name} in the package pass size, SHA-256 and locked-handle checks ({clock.ElapsedMilliseconds} ms)");
     }
 
     /// <summary>
@@ -63,11 +77,12 @@ public class PilotPackageTests
             Assert.Equal(Hash(packaged), Hash(mine));
         }
 
-        var settings = new AppSettings();
-        using var transcriber = new Transcriber(Path.Combine(runtime, "models"));
+        var settings = new AppSettings { Threads = 2 };
+        using var transcriber = new Transcriber(Path.Combine(runtime, "models"), configuredThreads: settings.Threads);
         var load = Stopwatch.StartNew();
         await transcriber.EnsureReadyAsync(null);
         load.Stop();
+        Assert.Equal(2, transcriber.LoadedThreads);
 
         byte[] audio = File.ReadAllBytes(wav);
         double seconds = (audio.Length - 44) / 32000.0;

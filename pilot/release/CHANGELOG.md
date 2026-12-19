@@ -2,13 +2,30 @@
 
 ## {{VERSION}} (commit `{{COMMIT_SHORT}}`, built {{BUILD_DATE}})
 
-Restricted pilot build using **NVIDIA {{MODEL_DISPLAY_NAME}}** on **Microsoft ONNX Runtime 1.32.0** (CPU, telemetry disabled), alongside the Whisper `small.en` pilot build (`0.2.0`).
+Restricted pilot build using **NVIDIA {{MODEL_DISPLAY_NAME}}** on **Microsoft ONNX Runtime {{ONNXRUNTIME_VERSION}}** (CPU, telemetry disabled), building on the verified `0.3.1` Parakeet baseline.
 
-### Changed in this Parakeet build
+### Changed in 0.3.2
+
+- **Model integrity hardening (TOCTOU & reload verification)**:
+  - Small model files (`nemo128.onnx`, `decoder_joint-model.int8.onnx`, `vocab.txt`) are now read once into memory, verified by exact byte length and SHA-256, and loaded directly from those verified bytes with no reopen window.
+  - The 622 MiB `encoder-model.int8.onnx` is verified on an open `FileShare.Read` handle (denying concurrent write, delete or rename on Windows NTFS) with reparse-point rejection and canonical handle-path resolution (`GetFinalPathNameByHandleW`), avoiding a ~622 MiB startup RAM spike on 8 GB machines.
+  - Startup loading now honours `Threads` from `settings.json`, and any runtime encoder reload routes through the same verified locked-handle loader (failing closed with `ModelUnavailableException` on mismatch).
+- **Audio memory hygiene**: `ParakeetAudio.ReadPcm16MonoWav` now parses directly from publicly visible `MemoryStream` buffers with zero copies and zeroes any temporary fallback buffer in `finally`.
+- **Win32 interop hardening**: removed dead `GetWindowTextW` / `GetWindowTitle` code and unused overlay P/Invoke duplicates from `NativeMethods.cs`, and added `[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]` on `WinDictate`.
+- **Installer hardening (`Install-WinDictate.ps1`)**: verifies `--exit` completion before replacing files, rejects unexpected unlisted files in `01-Runtime/win-x64` outside `SHA256SUMS.txt`, and stages replacements cleanly so stale files from older versions are removed on upgrade.
+- **Build reproducibility & supply-chain hardening**:
+  - Added repository-root `NuGet.config` (`<packageSourceMapping>`), Central Package Management (`Directory.Packages.props`), and default `<Deterministic>true</Deterministic>` in `Directory.Build.props`.
+  - Updated `ReleaseKit` to default `BuildDate` to the commit timestamp (or `SOURCE_DATE_EPOCH` / `--build-date`), store `.onnx` files uncompressed in the ZIP, emit LF line endings consistently, derive branch and ONNX Runtime versions dynamically, omit host-OS fields from `RELEASE-MANIFEST.json`, validate file-based NuGet licences from package files rather than assuming MIT, and restore `ReleaseKit` itself in `--locked-mode`.
+  - Generated `PilotModel` metadata at build time from `pilot/model.json` (`pilot/GeneratePilotModel.targets`) as a single source of truth (without embedding download URLs in the compiled binary).
+  - Updated the upstream HuggingFace revision pointer in `pilot/model.json` from removed commit `0bbb45a33658` to tagged commit `d42ebff74ad2` (`onnx-asr-v0.13`), which hosts the exact byte-identical four Parakeet files (all four sizes and SHA-256 hashes unchanged), restoring clean builds without a pre-populated model cache.
+  - Pinned GitHub Actions by commit SHA and runner version (`windows-2025`) with `--locked-mode` restores in `build.yml` and `ui-smoke.yml`.
+- **Operational logging hygiene**: enforced 1 MB `windictate.log` rotation during runtime writes and restricted text/clipboard catch-path logging to exception type and HRESULT.
+
+### Changed in 0.3.1 / 0.3.0 (Parakeet baseline)
 
 - Fixed extra spaces and repeated letters when WinDictate inserts text directly into Windows 11 Notepad, including when the clipboard contains formatted content. WinDictate checks the original editor again immediately before inserting.
 - Added **Right Ctrl** under **Settings → Advanced → Shortcut keys** for users whose editor opens menu shortcuts on **Ctrl+Alt**. A fresh installation uses **Ctrl+Alt** and the **Glass Pill** indicator.
-- **Speech engine and model**: replaced `whisper.cpp` (`Whisper.net`) + Whisper `small.en` with **Microsoft ONNX Runtime 1.32.0** (MIT) + **NVIDIA Parakeet TDT 0.6B v2** (INT8 ONNX, CC-BY-4.0 weights, MIT `onnx-asr` conversion/preprocessor) for higher English accuracy, stronger punctuation and faster CPU latency on short dictations (no 30-second padding).
+- **Speech engine and model**: replaced `whisper.cpp` (`Whisper.net`) + Whisper `small.en` with **Microsoft ONNX Runtime {{ONNXRUNTIME_VERSION}}** (MIT) + **NVIDIA Parakeet TDT 0.6B v2** (INT8 ONNX, CC-BY-4.0 weights, MIT `onnx-asr` conversion/preprocessor) for higher English accuracy, stronger punctuation and faster CPU latency on short dictations (no 30-second padding).
 - **Multi-file model verification**: all {{MODEL_FILE_COUNT}} pinned files (`nemo128.onnx`, `encoder-model.int8.onnx`, `decoder_joint-model.int8.onnx`, `vocab.txt`) have their size and SHA-256 checked at build time and at every start.
 - **Audio trimming & laptop CPU tuning**: leading and trailing silence are trimmed before recognition (preserving 200 ms padding), long recordings split cleanly at quiet pauses, and default CPU threads are capped to 2–6 for hybrid corporate laptops.
 - **Deterministic transcript tidying**: strips unambiguous hesitation fillers (`um`, `uh`, `er`, `erm`), collapses immediate accidental repeated function words, fixes sentence-start capitalisation, and applies `Custom words` deterministically (exact acronym casing and optional `heard=written` replacements).

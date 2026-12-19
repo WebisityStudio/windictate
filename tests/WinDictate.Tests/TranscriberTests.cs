@@ -56,4 +56,29 @@ public class TranscriberTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => call);
         }
     }
+
+    [Fact]
+    public void EncoderReloadVerification_RejectsMissingAndTamperedFiles()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "WinDictate.Tests", "reload-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var transcriber = new Transcriber(dir, configuredThreads: 3);
+
+            var missing = Assert.Throws<ModelUnavailableException>(() => transcriber.VerifyEncoderForLoad());
+            Assert.Equal(ModelCheck.Missing, missing.Check);
+            Assert.Equal(PilotModel.EncoderFileName, missing.FailedFile);
+
+            File.WriteAllText(Path.Combine(dir, PilotModel.EncoderFileName), "tampered encoder");
+            var wrongSize = Assert.Throws<ModelUnavailableException>(() => transcriber.VerifyEncoderForLoad());
+            Assert.Equal(ModelCheck.WrongSize, wrongSize.Check);
+            Assert.Equal(PilotModel.EncoderFileName, wrongSize.FailedFile);
+            Assert.Equal(0, transcriber.LoadedThreads);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

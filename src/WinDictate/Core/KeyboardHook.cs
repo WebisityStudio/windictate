@@ -54,8 +54,8 @@ public sealed class KeyboardHook : IDisposable
         {
             IsBackground = true,
             Name = "WinDictate keyboard hook",
-            // Whisper keeps every core busy while transcribing; the hook must still
-            // answer within LowLevelHooksTimeout.
+            // Local speech recognition can keep CPU cores busy while transcribing;
+            // the hook must still answer within LowLevelHooksTimeout.
             Priority = ThreadPriority.Highest
         };
         thread.Start();

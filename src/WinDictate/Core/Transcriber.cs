@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
@@ -9,11 +10,13 @@ namespace WinDictate.Core;
 /// Local speech-to-text via NVIDIA Parakeet TDT 0.6B v2 (INT8 ONNX) running on
 /// Microsoft ONNX Runtime (CPU). Runs entirely on this PC, uses only the four
 /// pinned files shipped beside the program (<see cref="PilotModel"/>), never
-/// downloads anything, and refuses to load if any file's checksum differs.
+/// downloads anything, and verifies every file against its pinned size and
+/// SHA-256 on the same open handle / byte buffer that is loaded.
 /// </summary>
 public sealed class Transcriber : ISpeechToText
 {
     private readonly string _modelsDir;
+    private readonly int _configuredThreads;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private InferenceSession? _preprocessor;
@@ -28,8 +31,9 @@ public sealed class Transcriber : ISpeechToText
     /// Creates a transcriber using the pinned model files in <paramref name="modelsPath"/>
     /// (either the <c>models</c> folder itself or the path to a file inside it).
     /// </summary>
-    public Transcriber(string? modelsPath = null)
+    public Transcriber(string? modelsPath = null, int configuredThreads = 0)
     {
+        _configuredThreads = configuredThreads;
         if (string.IsNullOrWhiteSpace(modelsPath))
         {
             _modelsDir = PilotModel.DefaultDirectory;
@@ -48,7 +52,17 @@ public sealed class Transcriber : ISpeechToText
     public bool IsReady => _preprocessor != null && _encoder != null && _decoderJoint != null && _vocab != null;
 
     /// <summary>
-    /// Checks all pinned model files and loads the ONNX sessions, once.
+    /// The intra-op thread count currently loaded for the encoder session (0 before load).
+    /// </summary>
+    internal int LoadedThreads => _loadedThreads;
+
+    /// <summary>
+    /// Verifies and loads all pinned model files, once. Small files (preprocessor,
+    /// decoder/joint, vocabulary) are read into memory once, verified by SHA-256 and
+    /// loaded directly from those verified bytes. The 622 MiB encoder is verified on
+    /// an open read-shared handle that blocks concurrent writes, deletes or renames
+    /// on Windows NTFS until ONNX Runtime finishes loading it from the handle's
+    /// canonical path (avoiding a ~622 MiB peak RAM spike on 8 GB laptops).
     /// Runs off the caller's thread so the UI never blocks.
     /// </summary>
     /// <exception cref="ModelUnavailableException">A model file is missing, damaged or not the approved file.</exception>
@@ -60,14 +74,7 @@ public sealed class Transcriber : ISpeechToText
             if (IsReady) return;
 
             status?.Report("Loading speech model…");
-            ModelVerification check = await Task.Run(() => PilotModel.VerifyDirectory(_modelsDir), ct).ConfigureAwait(false);
-            if (check.Check != ModelCheck.Ok)
-            {
-                Logger.Error($"Speech model check failed: {check.Check} ({check.FailedFile})");
-                throw new ModelUnavailableException(check.Check, check.FailedFile);
-            }
-
-            int threads = ParakeetDecoder.ChooseThreadCount(0, Environment.ProcessorCount);
+            int threads = ParakeetDecoder.ChooseThreadCount(_configuredThreads, Environment.ProcessorCount);
             await Task.Run(() => LoadSessions(threads), ct).ConfigureAwait(false);
             _loadedThreads = threads;
             Logger.Info($"Loaded model {PilotModel.Name} ({PilotModel.Files.Count} files, encoder SHA-256 {PilotModel.ShortHash}…, {threads} threads, verified)");
@@ -80,22 +87,20 @@ public sealed class Transcriber : ISpeechToText
 
     private void LoadSessions(int threads)
     {
-        try { OrtEnv.Instance().DisableTelemetryEvents(); } catch { }
-
-        var vocab = ParakeetDecoder.LoadVocab(File.ReadAllLines(Path.Combine(_modelsDir, PilotModel.VocabFileName), Encoding.UTF8));
-
-        using var prepOptions = CreateSessionOptions(Math.Min(threads, 2));
-        using var encOptions = CreateSessionOptions(threads);
-        using var decOptions = CreateSessionOptions(1); // small LSTM/joint step runs fastest single-threaded
-
         InferenceSession? prep = null;
         InferenceSession? enc = null;
         InferenceSession? dec = null;
         try
         {
-            prep = new InferenceSession(Path.Combine(_modelsDir, PilotModel.PreprocessorFileName), prepOptions);
-            enc = new InferenceSession(Path.Combine(_modelsDir, PilotModel.EncoderFileName), encOptions);
-            dec = new InferenceSession(Path.Combine(_modelsDir, PilotModel.DecoderJointFileName), decOptions);
+            // Load small files from verified in-memory byte buffers (zero TOCTOU, < 10 MiB transient).
+            // Preprocessor is checked first so missing/corrupt directories fail fast in PilotModel.Files order
+            // before any native ONNX Runtime session is created.
+            prep = LoadVerifiedSessionFromMemory(PilotModel.PreprocessorFileName, Math.Min(threads, 2));
+            dec = LoadVerifiedSessionFromMemory(PilotModel.DecoderJointFileName, 1); // small LSTM/joint step runs fastest single-threaded
+            var vocab = LoadVerifiedVocabFromMemory();
+
+            // Load the 622 MiB encoder under an open FileShare.Read lock + canonical path.
+            enc = LoadVerifiedEncoder(threads);
 
             if (dec.InputMetadata.TryGetValue("input_states_1", out NodeMetadata? stateMeta) && stateMeta.Dimensions.Length == 3)
             {
@@ -115,6 +120,70 @@ public sealed class Transcriber : ISpeechToText
             prep?.Dispose();
             throw;
         }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private InferenceSession LoadVerifiedSessionFromMemory(string fileName, int intraOpThreads)
+    {
+        PilotModelFile record = PilotModel.GetFileRecord(fileName);
+        var (check, bytes) = PilotModel.ReadAndVerifyFile(
+            Path.Combine(_modelsDir, record.FileName), record.SizeBytes, record.Sha256);
+        if (check != ModelCheck.Ok || bytes == null)
+        {
+            Logger.Error($"Speech model check failed: {check} ({record.FileName})");
+            throw new ModelUnavailableException(check, record.FileName);
+        }
+        DisableOnnxTelemetry();
+        using var options = CreateSessionOptions(intraOpThreads);
+        return new InferenceSession(bytes, options);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private ParakeetDecoder.Vocabulary LoadVerifiedVocabFromMemory()
+    {
+        PilotModelFile record = PilotModel.GetFileRecord(PilotModel.VocabFileName);
+        var (check, bytes) = PilotModel.ReadAndVerifyFile(
+            Path.Combine(_modelsDir, record.FileName), record.SizeBytes, record.Sha256);
+        if (check != ModelCheck.Ok || bytes == null)
+        {
+            Logger.Error($"Speech model check failed: {check} ({record.FileName})");
+            throw new ModelUnavailableException(check, record.FileName);
+        }
+        string text = Encoding.UTF8.GetString(bytes);
+        return ParakeetDecoder.LoadVocab(ReadLines(text));
+    }
+
+    internal VerifiedModelHandle VerifyEncoderForLoad()
+    {
+        PilotModelFile record = PilotModel.GetFileRecord(PilotModel.EncoderFileName);
+        var (check, locked) = PilotModel.OpenAndVerifyLocked(
+            Path.Combine(_modelsDir, record.FileName), record.SizeBytes, record.Sha256);
+        if (check != ModelCheck.Ok || locked == null)
+        {
+            Logger.Error($"Speech model check failed: {check} ({record.FileName})");
+            throw new ModelUnavailableException(check, record.FileName);
+        }
+        return locked;
+    }
+
+    private InferenceSession LoadVerifiedEncoder(int threads)
+    {
+        using VerifiedModelHandle locked = VerifyEncoderForLoad();
+        DisableOnnxTelemetry();
+        using var encOptions = CreateSessionOptions(threads);
+        return new InferenceSession(locked.VerifiedPath, encOptions);
+    }
+
+    private static void DisableOnnxTelemetry()
+    {
+        try { OrtEnv.Instance().DisableTelemetryEvents(); } catch { }
+    }
+
+    private static IEnumerable<string> ReadLines(string text)
+    {
+        using var reader = new StringReader(text);
+        while (reader.ReadLine() is { } line)
+            yield return line;
     }
 
     private static SessionOptions CreateSessionOptions(int intraOpThreads)
@@ -139,15 +208,24 @@ public sealed class Transcriber : ISpeechToText
             // releases the gate (otherwise every later call would wait forever).
             if (!IsReady) throw new InvalidOperationException("Speech model is not loaded yet");
 
-            // If the user explicitly changed Threads in settings.json, reload the encoder session.
+            // If Threads changed from what was loaded, reload the encoder through the
+            // same verified locked-handle path used at startup (fail-closed on mismatch).
+            // Dispose the previous encoder first so two 622 MiB sessions are never live at once.
             int desiredThreads = ParakeetDecoder.ChooseThreadCount(settings.Threads, Environment.ProcessorCount);
-            if (settings.Threads > 0 && desiredThreads != _loadedThreads)
+            if (desiredThreads != _loadedThreads)
             {
-                using var encOptions = CreateSessionOptions(desiredThreads);
-                var reloaded = new InferenceSession(Path.Combine(_modelsDir, PilotModel.EncoderFileName), encOptions);
                 _encoder?.Dispose();
-                _encoder = reloaded;
-                _loadedThreads = desiredThreads;
+                _encoder = null;
+                try
+                {
+                    _encoder = await Task.Run(() => LoadVerifiedEncoder(desiredThreads), ct).ConfigureAwait(false);
+                    _loadedThreads = desiredThreads;
+                }
+                catch (ModelUnavailableException)
+                {
+                    DisposeSessionsLocked();
+                    throw;
+                }
             }
 
             float[] rawSamples = ParakeetAudio.ReadPcm16MonoWav(wav);
@@ -247,6 +325,16 @@ public sealed class Transcriber : ISpeechToText
             var targetBuf = new int[1];
             var targetTensor = new DenseTensor<int>(targetBuf, new[] { 1, 1 });
             var targetLenTensor = new DenseTensor<int>(new[] { 1 }, new[] { 1 });
+            var state1Tensor = new DenseTensor<float>(state1, stateDims);
+            var state2Tensor = new DenseTensor<float>(state2, stateDims);
+            var decInputs = new[]
+            {
+                NamedOnnxValue.CreateFromTensor("encoder_outputs", frameTensor),
+                NamedOnnxValue.CreateFromTensor("targets", targetTensor),
+                NamedOnnxValue.CreateFromTensor("target_length", targetLenTensor),
+                NamedOnnxValue.CreateFromTensor("input_states_1", state1Tensor),
+                NamedOnnxValue.CreateFromTensor("input_states_2", state2Tensor)
+            };
 
             var emittedIds = new List<int>(64);
             int lastToken = blankIdx;
@@ -262,15 +350,6 @@ public sealed class Transcriber : ISpeechToText
                     frameBuf[d] = encodedSpan[d * encTime + t];
 
                 targetBuf[0] = lastToken;
-
-                var decInputs = new[]
-                {
-                    NamedOnnxValue.CreateFromTensor("encoder_outputs", frameTensor),
-                    NamedOnnxValue.CreateFromTensor("targets", targetTensor),
-                    NamedOnnxValue.CreateFromTensor("target_length", targetLenTensor),
-                    NamedOnnxValue.CreateFromTensor("input_states_1", new DenseTensor<float>(state1, stateDims)),
-                    NamedOnnxValue.CreateFromTensor("input_states_2", new DenseTensor<float>(state2, stateDims))
-                };
 
                 using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> decOutputs = _decoderJoint!.Run(decInputs);
                 var logitsTensor = (DenseTensor<float>)decOutputs.First(v => v.Name == "outputs").AsTensor<float>();
@@ -311,19 +390,25 @@ public sealed class Transcriber : ISpeechToText
         }
     }
 
+    private void DisposeSessionsLocked()
+    {
+        _decoderJoint?.Dispose();
+        _encoder?.Dispose();
+        _preprocessor?.Dispose();
+        _decoderJoint = null;
+        _encoder = null;
+        _preprocessor = null;
+        _vocab = null;
+        _loadedThreads = 0;
+    }
+
     public void Dispose()
     {
         // Freeing native sessions under a running load or transcription would crash
         // in native code, so wait briefly for it; at shutdown the OS reclaims the rest.
         if (_gate.Wait(TimeSpan.FromSeconds(2)))
         {
-            _decoderJoint?.Dispose();
-            _encoder?.Dispose();
-            _preprocessor?.Dispose();
-            _decoderJoint = null;
-            _encoder = null;
-            _preprocessor = null;
-            _vocab = null;
+            DisposeSessionsLocked();
         }
     }
 }

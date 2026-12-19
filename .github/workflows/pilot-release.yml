@@ -96,7 +96,7 @@ jobs:
           PILOT_RUNTIME_DIR: ${{ steps.pkg.outputs.runtime }}
         run: |
           $env:PILOT_SPEECH_WAV = Join-Path $env:RUNNER_TEMP 'pilot-speech.wav'
-          dotnet test tests/WinDictate.UiSmoke/WinDictate.UiSmoke.csproj -c Release --logger "console;verbosity=normal"
+          dotnet test tests/WinDictate.UiSmoke/WinDictate.UiSmoke.csproj -c Release --no-restore --logger "console;verbosity=normal"
           if ($LASTEXITCODE -ne 0) { throw 'Windows smoke tests failed' }
           "## Windows tests`n`n" + ((Get-Content "$env:UI_SMOKE_OUT\notes.txt" -ErrorAction SilentlyContinue | ForEach-Object { "- $_" }) -join "`n") + "`n" |
             Add-Content -Encoding utf8 "$env:PILOT_OUT\CI-VERIFICATION.md"
@@ -232,6 +232,14 @@ jobs:
             $exit = Start-Process (Join-Path $dest 'WinDictate.exe') -ArgumentList '--exit' -Wait -PassThru
             Assert ($exit.ExitCode -eq 0) "--exit failed (round $round, exit code $($exit.ExitCode))"
             Assert ($proc.WaitForExit(10000)) 'program did not exit'
+            if ($round -eq 1) {
+              # Upgrade check: a stale file from an older install must be removed by an in-place reinstall.
+              $stale = Join-Path $dest 'stale-upgrade-check.tmp'
+              'stale' | Set-Content -Encoding utf8 $stale
+              powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $scripts 'Install-WinDictate.ps1')
+              Assert ($LASTEXITCODE -eq 0) 'in-place upgrade install failed'
+              Assert (-not (Test-Path -LiteralPath $stale)) 'in-place upgrade left a stale file behind'
+            }
             powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $scripts 'Uninstall-WinDictate.ps1')
             Assert ($LASTEXITCODE -eq 0) "uninstall failed (round $round)"
             Assert (-not (Test-Path -LiteralPath $dest)) 'program folder left behind'

@@ -42,6 +42,7 @@ param(
     [string] $Model,
     [string] $DenyFile,
     [string] $BuildDate,
+    [string] $Branch,
     [switch] $AllowDirty,
     [switch] $SkipTests
 )
@@ -50,16 +51,20 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
+$kitProject = Join-Path $root 'pilot/tools/ReleaseKit/ReleaseKit.csproj'
 
-$arguments = @('run', '--project', (Join-Path $root 'pilot/tools/ReleaseKit'), '-c', 'Release', '--', 'build', '--out', $Output)
+$arguments = @('run', '--project', $kitProject, '-c', 'Release', '--no-restore', '--', 'build', '--out', $Output)
 if ($Model) { $arguments += @('--model', $Model) }
 if ($DenyFile) { $arguments += @('--deny-file', $DenyFile) }
 if ($BuildDate) { $arguments += @('--build-date', $BuildDate) }
+if ($Branch) { $arguments += @('--branch', $Branch) }
 if ($AllowDirty) { $arguments += '--allow-dirty' }
 if ($SkipTests) { $arguments += '--skip-tests' }
 
 Push-Location $root
 try {
+    & dotnet restore $kitProject --locked-mode
+    if ($LASTEXITCODE -ne 0) { throw "Locked restore of ReleaseKit failed (exit code $LASTEXITCODE)." }
     & dotnet @arguments
     if ($LASTEXITCODE -ne 0) { throw "The release build failed (exit code $LASTEXITCODE). Do not use any partial output." }
 } finally {

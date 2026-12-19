@@ -31,7 +31,7 @@ public static class Hashing
         var lines = Files(submission)
             .Where(f => f != $"05-Release/{SumsFile}")
             .Select(f => $"{Sha256Of(Path.Combine(submission, f))}  {f}");
-        File.WriteAllText(sumsPath, string.Join("\n", lines) + "\n");
+        Json.WriteUtf8Lf(sumsPath, string.Join("\n", lines) + "\n");
     }
 
     /// <summary>Checks every line of SHA256SUMS.txt, and that no file is missing from it.</summary>
@@ -84,7 +84,7 @@ public static class Hashing
         using var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
         foreach (string file in Files(submission))
         {
-            bool stored = file.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
+            bool stored = file.EndsWith(".onnx", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
             var entry = zip.CreateEntry($"{top}/{file}", stored ? CompressionLevel.NoCompression : CompressionLevel.Optimal);
             entry.LastWriteTime = stamp;
             using var input = File.OpenRead(Path.Combine(submission, file));

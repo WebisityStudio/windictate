@@ -95,7 +95,7 @@ public partial class App : Application
         _indicators = new IndicatorPresenter(Dispatcher, IndicatorFactory.ParseStyle(_settings.Indicator));
 
         OnStatus("Starting…"); // before the model warm-up can report "Ready"
-        _transcriber = new Transcriber();
+        _transcriber = new Transcriber(configuredThreads: _settings.Threads);
         _controller = new DictationController(_settings, _indicators,
             new WindowsDictationPlatform(), _transcriber, new WindowsTextTarget());
         _controller.StatusChanged += OnStatus;

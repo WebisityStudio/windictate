@@ -242,7 +242,7 @@ public static class Sanitiser
         foreach (var f in findings.Where(f => f.Category.StartsWith("Keyword", StringComparison.Ordinal) && f.Note != "third-party licence text (public)")
                      .OrderBy(f => f.File, StringComparer.Ordinal).ThenBy(f => f.Line))
             sb.AppendLine($"- `{f.File}`:{f.Line} ({f.Category[(f.Category.IndexOf(':') + 2)..]}) `{f.Excerpt.Replace("`", "'")}`");
-        File.WriteAllText(path, sb.ToString());
+        Json.WriteUtf8Lf(path, sb.ToString());
     }
 
     private static string Short(string value) => value.Length <= 140 ? value : value[..137] + "...";

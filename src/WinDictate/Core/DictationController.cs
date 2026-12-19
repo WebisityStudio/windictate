@@ -60,7 +60,7 @@ public sealed record DictationTimings
 /// Threading: OnSessionStarted/OnSessionEnded come from the hotkey monitor,
 /// usually on the keyboard-hook thread while the monitor's lock is held, so they
 /// only record state and hand work to the thread pool. All slow work (opening
-/// the microphone, Whisper, HTTP, clipboard, SendInput) runs on worker threads.
+/// the microphone, speech recognition, clipboard, SendInput) runs on worker threads.
 /// Overlay calls only post to the UI thread; they are made under this class's
 /// lock so they reach the screen in the order decided.
 /// </summary>
@@ -505,7 +505,7 @@ public sealed class DictationController : IDisposable
         PipelineStatus("Transcribing…");
 
         string text;
-        using (var wav = new MemoryStream(job.Recording.WavBytes, writable: false))
+        using (var wav = new MemoryStream(job.Recording.WavBytes, 0, job.Recording.WavBytes.Length, writable: false, publiclyVisible: true))
             text = await _speech.TranscribeAsync(wav, job.Settings, ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(text)) return "";
         // The raw local transcript is used directly: there is no cleanup step in this build.
@@ -530,7 +530,8 @@ public sealed class DictationController : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    Logger.Error("Text insertion failed", ex);
+                    // Type and code only: an exception message on an insertion path could quote text.
+                    Logger.ErrorSummary("Text insertion failed", ex);
                     await KeepForRecoveryAsync(job).ConfigureAwait(false);
                 }
                 finally
@@ -603,7 +604,8 @@ public sealed class DictationController : IDisposable
         try { result = await _inserter.KeepForRecoveryAsync(job.Text, startedAt: job.StartedAt).ConfigureAwait(false); }
         catch (Exception ex)
         {
-            Logger.Error("Could not leave the dictation on the clipboard", ex);
+            // Type and code only: an exception message on a clipboard path could quote content.
+            Logger.ErrorSummary("Could not leave the dictation on the clipboard", ex);
             result = new InsertResult(InsertOutcome.Lost);
         }
         Report(job, result);

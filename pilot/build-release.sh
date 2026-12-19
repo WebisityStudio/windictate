@@ -4,9 +4,10 @@
 # cross-compiled. The official package is built and tested on Windows by
 # .github/workflows/pilot-release.yml.
 #
-#   pilot/build-release.sh --out <folder> [--model <file>] [--deny-file <file>] [--allow-dirty] [--skip-tests]
+#   pilot/build-release.sh --out <folder> [--model <folder>] [--build-date <iso8601>] [--branch <name>] [--deny-file <file>] [--allow-dirty] [--skip-tests]
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 cd "$root"
-exec dotnet run --project pilot/tools/ReleaseKit -c Release -- build "$@"
+dotnet restore pilot/tools/ReleaseKit/ReleaseKit.csproj --locked-mode
+exec dotnet run --project pilot/tools/ReleaseKit/ReleaseKit.csproj -c Release --no-restore -- build "$@"

@@ -8,7 +8,7 @@ WinDictate Restricted Pilot {{VERSION}}.
 | AI component | NVIDIA **{{MODEL_DISPLAY_NAME}}** (`{{MODEL_NAME}}`, English-only FastConformer + Token-and-Duration Transducer, about 600 million parameters), INT8 ONNX format |
 | Model files | {{MODEL_FILE_COUNT}} pinned files in `models/` ({{MODEL_SIZE}} bytes total); encoder SHA-256 `{{MODEL_SHA256}}` (full list in `MODEL-SOURCE-LICENCE-AND-HASH.md`) |
 | Model source | Upstream weights: {{MODEL_UPSTREAM_REPOSITORY}} (revision `{{MODEL_UPSTREAM_REVISION}}`); pinned ONNX export: {{MODEL_REPOSITORY}} (revision `{{MODEL_REVISION}}`) |
-| Inference engine | Microsoft ONNX Runtime 1.32.0 (`Microsoft.ML.OnnxRuntime`, MIT), on the CPU, with ONNX Runtime telemetry explicitly disabled |
+| Inference engine | Microsoft ONNX Runtime {{ONNXRUNTIME_VERSION}} (`Microsoft.ML.OnnxRuntime`, MIT), on the CPU, with ONNX Runtime telemetry explicitly disabled |
 | Where inference runs | **Locally, on the user's PC.** No cloud service, no server, no network |
 | Input | Audio from the user's microphone, captured only while the user holds the shortcut (up to 5 minutes), 16 kHz mono, held in memory (leading and trailing silence trimmed before recognition) |
 | Output | Text with automatic punctuation and capitalisation, inserted where the user's cursor is |

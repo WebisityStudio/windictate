@@ -24,7 +24,7 @@ There is no server component and no network path. Everything runs in one per-use
 | Component | Technology | Role |
 |---|---|---|
 | WinDictate | C#, .NET {{RUNTIME_VERSION}}, WPF and Windows Forms (tray icon) | The application: hotkey, recording, queue, insertion, indicator, settings |
-| Speech engine | Microsoft ONNX Runtime 1.32.0 (`Microsoft.ML.OnnxRuntime`, native `onnxruntime.dll` and `onnxruntime_providers_shared.dll`, CPU, telemetry disabled) | Speech-to-text on the CPU |
+| Speech engine | Microsoft ONNX Runtime {{ONNXRUNTIME_VERSION}} (`Microsoft.ML.OnnxRuntime`, native `onnxruntime.dll` and `onnxruntime_providers_shared.dll`, CPU, telemetry disabled) | Speech-to-text on the CPU |
 | Speech model | {{MODEL_DISPLAY_NAME}} (`{{MODEL_FILE_COUNT}}` files in `models/`, INT8 ONNX format) | Fixed model bundle, every file verified by SHA-256 before loading |
 | Audio capture | NAudio 2.2.1 (`NAudio.WinMM`), Windows waveIn API | Microphone input |
 | .NET runtime | Self-contained, bundled | No separate .NET installation needed |
@@ -57,8 +57,8 @@ Full inventory with versions, licences and files: `04-Compliance/COMPONENT-INVEN
 
 ## Build and supply chain
 
-- .NET SDK {{SDK_VERSION}} pinned (`global.json`); NuGet packages locked (`packages.lock.json`, restored in locked mode).
-- Deterministic build (`ContinuousIntegrationBuild`, `Deterministic`), no debug symbols, the commit and build time recorded in the program.
+- .NET SDK {{SDK_VERSION}} pinned (`global.json`); package sources mapped (`NuGet.config`), versions managed centrally (`Directory.Packages.props`) and locked (`packages.lock.json`, restored in locked mode including `ReleaseKit`).
+- Compiler determinism enabled (`Directory.Build.props`, `ContinuousIntegrationBuild`, `Deterministic`), no debug symbols, the commit and build timestamp recorded in the program.
 - Native speech engine for x64 only (the package's x86 and ARM64 copies are excluded).
 - Release assembled by `pilot/tools/ReleaseKit`, which uses only the .NET base library. Official build and checks: `.github/workflows/pilot-release.yml` on a fresh Windows virtual machine.
 

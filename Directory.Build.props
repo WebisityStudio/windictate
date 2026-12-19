@@ -1,11 +1,14 @@
 <Project>
   <!--
-    Restricted pilot build: every package version is locked. `dotnet restore`
-    writes packages.lock.json next to each project; release builds restore in
-    locked mode (see pilot/build-release.ps1), which fails if any dependency
-    would resolve to anything other than what is recorded there.
+    Restricted pilot build: every package version is managed centrally in
+    Directory.Packages.props and locked in packages.lock.json next to each
+    project. Release builds restore in locked mode (see pilot/build-release.ps1),
+    which fails if any dependency resolves to anything other than what is recorded
+    there. Compiler determinism is enabled for all builds.
   -->
   <PropertyGroup>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true' or '$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
 </Project>

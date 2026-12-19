@@ -114,4 +114,57 @@ public sealed class ParakeetCoreTests
             "GDPR, KYC, WinDictate, parakit=Parakeet");
         Assert.Equal("Please check GDPR and KYC compliance for WinDictate and Parakeet today.", result);
     }
+
+    [Fact]
+    public void ReadPcm16MonoWav_SupportsPublicMemoryStreamAndNonMemoryStreams()
+    {
+        short[] pcm = { 0, 8192, -8192, 16384, -16384 };
+        byte[] wav = ParakeetAudio.BuildPcm16MonoWav(pcm);
+
+        // Publicly visible MemoryStream (as DictationController creates): parsed directly without extra copies.
+        using (var publicMs = new MemoryStream(wav, 0, wav.Length, writable: false, publiclyVisible: true))
+        {
+            float[] samples = ParakeetAudio.ReadPcm16MonoWav(publicMs);
+            Assert.Equal(pcm.Length, samples.Length);
+            Assert.Equal(0.25f, samples[1], 4);
+            Assert.Equal(-0.25f, samples[2], 4);
+        }
+
+        // Non-public MemoryStream (writable: false) and non-seekable Stream fallback both parse accurately.
+        using (var privateMs = new MemoryStream(wav, writable: false))
+        {
+            float[] samples = ParakeetAudio.ReadPcm16MonoWav(privateMs);
+            Assert.Equal(pcm.Length, samples.Length);
+            Assert.Equal(0.5f, samples[3], 4);
+            Assert.Equal(-0.5f, samples[4], 4);
+        }
+
+        using var wrapped = new NonSeekableReadStream(wav);
+        float[] wrappedSamples = ParakeetAudio.ReadPcm16MonoWav(wrapped);
+        Assert.Equal(pcm.Length, wrappedSamples.Length);
+        Assert.Equal(0.5f, wrappedSamples[3], 4);
+    }
+
+    private sealed class NonSeekableReadStream : Stream
+    {
+        private readonly byte[] _data;
+        private int _pos;
+        public NonSeekableReadStream(byte[] data) => _data = data;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int n = Math.Min(count, _data.Length - _pos);
+            Buffer.BlockCopy(_data, _pos, buffer, offset, n);
+            _pos += n;
+            return n;
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 }

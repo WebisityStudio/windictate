@@ -19,20 +19,29 @@ public static class ParakeetAudio
     /// <summary>
     /// Reads a 16 kHz mono 16-bit PCM WAV stream into normalised float samples in [-1, 1].
     /// Handles extra RIFF chunks (such as LIST or fact) before the data chunk.
+    /// Reads directly from a publicly visible <see cref="MemoryStream"/> without extra
+    /// copies; for other streams, zeroes any temporary buffer before returning.
     /// </summary>
     public static float[] ReadPcm16MonoWav(Stream wav)
     {
         if (wav.CanSeek) wav.Position = 0;
-        using var ms = new MemoryStream();
-        wav.CopyTo(ms);
-        byte[] bytes = ms.ToArray();
+        if (wav is MemoryStream existing && existing.TryGetBuffer(out ArraySegment<byte> segment))
+            return ParsePcm16MonoWav(segment.AsSpan());
+
+        using var ms = new MemoryStream(wav.CanSeek && wav.Length > 0 && wav.Length <= int.MaxValue ? (int)wav.Length : 0);
         try
         {
-            return ParsePcm16MonoWav(bytes);
+            wav.CopyTo(ms);
+            if (ms.TryGetBuffer(out ArraySegment<byte> copy))
+                return ParsePcm16MonoWav(copy.AsSpan());
+            byte[] fallback = ms.ToArray();
+            try { return ParsePcm16MonoWav(fallback); }
+            finally { Array.Clear(fallback); }
         }
         finally
         {
-            Array.Clear(bytes);
+            if (ms.TryGetBuffer(out ArraySegment<byte> buf) && buf.Array != null)
+                Array.Clear(buf.Array);
         }
     }
 

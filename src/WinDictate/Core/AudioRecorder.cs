@@ -6,7 +6,7 @@ namespace WinDictate.Core;
 
 /// <summary>
 /// Records microphone audio to an in-memory 16 kHz mono 16-bit WAV, which is
-/// exactly the input format Whisper expects. One instance per dictation session.
+/// the input format the speech pipeline expects. One instance per dictation session.
 /// Audio never touches disk.
 /// </summary>
 public sealed class AudioRecorder : IAudioCapture

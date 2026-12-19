@@ -151,7 +151,7 @@ internal sealed class FakeSpeech : ISpeechToText
         string utterance = new StreamReader(wav).ReadToEnd();
         if (Gates.TryGetValue(utterance, out var gate)) await gate.Task.WaitAsync(ct);
         lock (Failing)
-            if (Failing.Contains(utterance)) throw new InvalidOperationException("whisper failed");
+            if (Failing.Contains(utterance)) throw new InvalidOperationException("speech recognition failed");
         Transcribed.Enqueue(utterance);
         return Texts.TryGetValue(utterance, out var text) ? text : $"Text {utterance}.";
     }

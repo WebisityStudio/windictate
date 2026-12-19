@@ -36,7 +36,7 @@ public static class Package
 
         ctx.Say("Assembling 02-Source: the source snapshot and how to rebuild from it");
         File.Copy(sourceZip, Path.Combine(source, ctx.SourceZipName));
-        File.WriteAllText(Path.Combine(source, "SOURCE_COMMIT.txt"),
+        Json.WriteUtf8Lf(Path.Combine(source, "SOURCE_COMMIT.txt"),
             $"Repository: {ctx.RepositoryUrl}\n" +
             $"Commit: {ctx.Commit}\n" +
             $"Commit date: {ctx.CommitDate.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC\n" +
@@ -77,7 +77,7 @@ public static class Package
             modelLicenceHeader.AppendLine($"  {f.Sha256}  {f.FileName} ({f.SizeBytes:N0} bytes)");
         modelLicenceHeader.AppendLine();
         modelLicenceHeader.Append(File.ReadAllText(Path.Combine(licenceSource, "NVIDIA-Parakeet-CC-BY-4.0-LICENCE.txt")));
-        File.WriteAllText(Path.Combine(licences, "Model-LICENCE.txt"), modelLicenceHeader.ToString());
+        Json.WriteUtf8Lf(Path.Combine(licences, "Model-LICENCE.txt"), modelLicenceHeader.ToString());
 
         File.Copy(Path.Combine(ctx.Root, "pilot", "compliance", "THIRD-PARTY-NOTICES.txt"), Path.Combine(compliance, "THIRD-PARTY-NOTICES.txt"));
 
@@ -116,6 +116,7 @@ public static class Package
             ["BUILD_DATE"] = ctx.BuildDate.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'"),
             ["SDK_VERSION"] = ctx.SdkVersion,
             ["RUNTIME_VERSION"] = ctx.RuntimeVersion,
+            ["ONNXRUNTIME_VERSION"] = ctx.OnnxRuntimeVersion,
             ["REPO_URL"] = ctx.RepositoryUrl,
             ["BRANCH_NAME"] = ctx.BranchName,
             ["PACKAGE_NAME"] = ctx.PackageName,
@@ -150,7 +151,7 @@ public static class Package
             facts.TryGetValue(m.Groups[1].Value, out string? value)
                 ? value
                 : throw new ReleaseException($"{relativeSource}: unknown placeholder {m.Value}."));
-        File.WriteAllText(destination, text);
+        Json.WriteUtf8Lf(destination, text);
     }
 
     private static void WriteManifest(ReleaseContext ctx, string runtime, string path)
@@ -187,7 +188,7 @@ public static class Package
             ["audioWrittenToDisk"] = false,
             ["startsWithWindows"] = false,
             ["clipboard"] = "restored after each paste; undelivered text removed after 120 seconds or on exit; marked to stay out of clipboard history and cloud clipboard",
-            ["speechEngine"] = "Microsoft.ML.OnnxRuntime 1.32.0 (CPU, telemetry disabled)",
+            ["speechEngine"] = $"Microsoft.ML.OnnxRuntime {ctx.OnnxRuntimeVersion} (CPU, telemetry disabled)",
             ["modelName"] = ctx.Model.Name,
             ["modelDisplayName"] = ctx.Model.DisplayName,
             ["modelFile"] = ctx.Model.FileName,
@@ -200,10 +201,9 @@ public static class Package
             ["programDllSha256"] = Hashing.Sha256Of(Path.Combine(runtime, "WinDictate.dll")),
             ["prerequisites"] = new JsonArray("Windows 11 x64", "CPU with AVX, AVX2 and FMA", "Microsoft Visual C++ 2015-2022 Redistributable (x64)"),
             ["buildDateUtc"] = ctx.BuildDate.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ"),
-            ["buildTool"] = "pilot/tools/ReleaseKit (build-release.ps1)",
-            ["buildHost"] = OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsMacOS() ? "macOS" : "Linux"
+            ["buildTool"] = "pilot/tools/ReleaseKit (build-release.ps1)"
         };
-        File.WriteAllText(path, manifest.ToJsonString(Json.Readable) + "\n");
+        Json.WriteUtf8Lf(path, manifest.ToJsonString(Json.Readable) + "\n");
     }
 
     private static void CopyTree(string from, string to)
