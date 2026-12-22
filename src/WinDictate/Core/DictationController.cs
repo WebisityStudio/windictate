@@ -20,6 +20,9 @@ public sealed record DictationTimings
     /// <summary>How often a waiting insertion re-checks recording and key state.</summary>
     public int InsertPollMs { get; init; } = 25;
 
+    /// <summary>A hands-free recording says so this long before the recording limit ends it.</summary>
+    public int EndingSoonMs { get; init; } = 30_000;
+
     /// <summary>Give up on a microphone that has still not opened this long after the
     /// hotkey was released, so one hung device cannot hold up later dictations.</summary>
     public int MicOpenTimeoutMs { get; init; } = 10_000;
@@ -41,7 +44,7 @@ public sealed record DictationTimings
 }
 
 /// <summary>
-/// Orchestrates dictation: hotkey held -> record -> (release) -> transcribe
+/// Orchestrates dictation: hotkey held (or tapped, hands-free) -> record -> transcribe
 /// locally -> insert. Nothing is sent anywhere: there is no cleanup service and
 /// no transcript history in this build, and audio lives in memory only (the
 /// buffers are zeroed once a dictation is finished with).
@@ -212,6 +215,46 @@ public sealed class DictationController : IDisposable
         session.SlowMicTimer = new System.Threading.Timer(_ => OnSlowMicrophone(session), null, _timings.SlowMicNoticeMs, Timeout.Infinite);
     }
 
+    /// <summary>
+    /// The hotkey was tapped, so this session goes on without being held. From here the
+    /// indicator always says in words how to stop it, whichever style is chosen.
+    /// </summary>
+    /// <param name="hotkeyText">The hotkey as shown to the user, for example "Ctrl+Alt".</param>
+    public void OnSessionHandsFree(long hotkeyId, string hotkeyText)
+    {
+        Session session;
+        bool micFailed;
+        lock (_lock)
+        {
+            if (_recording == null || _recording.HotkeyId != hotkeyId) return;
+            session = _recording;
+            micFailed = session.MicFailed;
+            session.HandsFree = true;
+            session.OverlayDue = true;
+            SetHintLocked(session, $"{hotkeyText} to stop");
+            long dueMs = Math.Max(5, session.Settings.MaxRecordSeconds) * 1000L - _timings.EndingSoonMs - session.Held.ElapsedMilliseconds;
+            if (dueMs > 0)
+                session.EndingSoonTimer = new System.Threading.Timer(_ => OnEndingSoon(session), null, dueMs, Timeout.Infinite);
+        }
+        // Nobody is holding a key, so a session without a microphone would never end.
+        if (micFailed) _ = Task.Run(() => SessionStopRequested?.Invoke(hotkeyId));
+    }
+
+    private void OnEndingSoon(Session session)
+    {
+        lock (_lock)
+        {
+            if (!session.Ended) SetHintLocked(session, $"Stops in {_timings.EndingSoonMs / 1000} seconds", endingSoon: true);
+        }
+    }
+
+    private void SetHintLocked(Session session, string hint, bool endingSoon = false)
+    {
+        session.Hint = hint;
+        if (session.ListeningShown) _overlay.ShowListening(session.Target.Window, hint, endingSoon);
+        else ShowListeningIfDueLocked(session);
+    }
+
     private IAudioCapture? OpenMicrophone(Session session)
     {
         IAudioCapture? recorder = null;
@@ -228,15 +271,18 @@ public sealed class DictationController : IDisposable
         {
             Logger.Error("Could not start microphone", ex);
             try { recorder?.Dispose(); } catch { }
+            bool endIt;
             lock (_lock)
             {
                 session.MicFailed = true;
+                endIt = session.HandsFree && !session.Ended;
                 if (ReferenceEquals(_recording, session))
                 {
                     session.MicFailureShown = true;
                     _overlay.Flash("No microphone", false, _timings.FlashHoldMs);
                 }
             }
+            if (endIt) SessionStopRequested?.Invoke(session.HotkeyId);
             return null;
         }
     }
@@ -268,7 +314,7 @@ public sealed class DictationController : IDisposable
     {
         if (!session.OverlayDue || !session.CaptureStarted || session.ListeningShown) return;
         session.ListeningShown = true;
-        _overlay.ShowListening(session.Target.Window);
+        _overlay.ShowListening(session.Target.Window, session.Hint);
     }
 
     private void OnSlowMicrophone(Session session)
@@ -895,6 +941,7 @@ public sealed class DictationController : IDisposable
         public System.Threading.Timer? MaxTimer { get; set; }
         public System.Threading.Timer? OverlayTimer { get; set; }
         public System.Threading.Timer? SlowMicTimer { get; set; }
+        public System.Threading.Timer? EndingSoonTimer { get; set; }
 
         // Guarded by the controller's lock (OnLevel reads two of them without it).
         public volatile bool Ended;
@@ -908,12 +955,15 @@ public sealed class DictationController : IDisposable
         public long HeldMs;
         public int Epoch;
         public bool MicLost;     // the microphone stopped on its own mid-recording
+        public bool HandsFree;   // goes on although the hotkey was let go
+        public string Hint = ""; // words shown while listening (hands-free only)
 
         public void DisposeTimers()
         {
             MaxTimer?.Dispose();
             OverlayTimer?.Dispose();
             SlowMicTimer?.Dispose();
+            EndingSoonTimer?.Dispose();
         }
     }
 

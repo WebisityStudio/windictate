@@ -323,7 +323,10 @@
                             <ComboBoxItem Content="Win+Alt"/>
                         </ComboBox>
                     </HeaderedContentControl>
-                    <HeaderedContentControl Style="{StaticResource Row}" Header="Ignore quick taps" Tag="Holds shorter than this many milliseconds do nothing">
+                    <HeaderedContentControl Style="{StaticResource Row}" Header="Hands-free" Tag="Tap the shortcut to start, tap again to stop. The microphone stays on in between, for up to 5 minutes. Holding still works">
+                        <CheckBox x:Name="HandsFreeBox" Style="{StaticResource Switch}" AutomationProperties.Name="Hands-free"/>
+                    </HeaderedContentControl>
+                    <HeaderedContentControl Style="{StaticResource Row}" Header="Quick taps" Tag="Holds shorter than this many milliseconds are ignored, or start hands-free when it is on">
                         <TextBox x:Name="MinHoldBox" Width="80" AutomationProperties.Name="Ignore holds shorter than, in milliseconds"/>
                     </HeaderedContentControl>
                     <HeaderedContentControl Style="{StaticResource Row}" Header="Insert text by" Tag="Typing never uses the clipboard, but is slower">

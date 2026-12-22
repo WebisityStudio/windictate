@@ -4,6 +4,16 @@
 
 Restricted pilot build using **NVIDIA {{MODEL_DISPLAY_NAME}}** on **Microsoft ONNX Runtime {{ONNXRUNTIME_VERSION}}** (CPU, telemetry disabled), building on the verified `0.3.1` Parakeet baseline.
 
+### Changed in 0.3.3
+
+- **No third-party audio library**: the microphone is now read through Windows' own waveIn API (`winmm.dll`), and NAudio is no longer included. Buffers are handed on strictly in the order they were filled, the ring holds about 240 ms instead of 90 ms so a busy processor does not lose audio, the last part-filled buffer is kept, and all capture memory is overwritten after use.
+- **Optional hands-free mode** (Settings > Advanced, off by default): tap the shortcut to start, tap again to stop, up to 5 minutes. The indicator stays on screen while the microphone is on; the pill also says "Ctrl+Alt to stop", and the Edge glow stays wordless. Holding the shortcut works as before.
+- **Words no longer lost in tidying**: ERM, ER and UM (capitals) and "err" are not treated as hesitation; "had had", "that that" and "IT it" are left alone.
+- **Capitals and decimals**: no capital is forced after "e.g.", "approx." or "vs.", names such as iPhone keep their form at the start of a dictation, and "is .5%" keeps its space.
+- **Recording limit cannot be raised** above 5 minutes by editing `settings.json`; other out-of-range or empty values there fall back to safe ones.
+- **Tray status**: "Shortcut unavailable" and "Paused" are no longer replaced by "Ready" when the model finishes loading or a dictation ends.
+- **Bundled .NET updated** from 10.0.15 to {{RUNTIME_VERSION}}, Microsoft's security release of 8 December 2026.
+
 ### Changed in 0.3.2
 
 - **Model integrity hardening (TOCTOU & reload verification)**:
@@ -57,8 +67,8 @@ Restricted pilot build using **NVIDIA {{MODEL_DISPLAY_NAME}}** on **Microsoft ON
 
 ### Build
 
-- .NET SDK {{SDK_VERSION}} pinned; .NET runtime {{RUNTIME_VERSION}} (security release of 10 November 2026); package versions locked.
-- Microphone library reduced to the parts used (NAudio.WinMM); speech engine shipped for x64 only.
+- .NET SDK {{SDK_VERSION}} pinned; .NET runtime {{RUNTIME_VERSION}} (security release of 8 December 2026); package versions locked.
+- Speech engine shipped for x64 only.
 - Guard tests fail the build if network code, a cleanup endpoint, transcript history, audio files or a start-up entry come back.
 
 ### Included from WinDictate (open-source, after 0.1.3)

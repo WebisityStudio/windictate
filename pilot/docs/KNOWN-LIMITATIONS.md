@@ -23,10 +23,14 @@ WinDictate Restricted Pilot {{VERSION}}. Known before the pilot, stated plainly 
 
 ## Hotkey and indicator
 
+- **Hands-free cannot be switched off centrally.** It is off by default, but each user can switch it on in Settings > Advanced; there is no policy setting that prevents it.
+- **Hands-free and other keys.** While a hands-free recording runs, other keys do what they normally do. Esc cancels the recording and also reaches the application in front, which may react to it (for example by closing a dialog).
+- **Hands-free and moving to another window.** The text goes only where the dictation was started. If another window is in front when it ends, the text goes to the clipboard with a notice.
+
 - **AltGr.** To Windows, AltGr is Ctrl+Alt: it adds a marked left-Ctrl key event to every AltGr press. WinDictate ignores that marked event, so typing AltGr characters (for example € with AltGr+4) never starts a dictation or opens the microphone. Holding the real Ctrl key together with AltGr still counts as the shortcut. This is checked by unit tests; it can only be confirmed with a physical UK or European keyboard (UAT H-5).
 - **The indicator appears 0.18 s after the microphone starts delivering audio**, so brushing the keys never flashes it. Recordings shorter than 0.5 s are discarded without being transcribed. Windows' own microphone icon shows from the first moment.
 - **The keyboard hook can be blocked** by some security software. WinDictate then says so at start-up, and dictation is unavailable.
-- **The Edge glow style does not name the target application** (it has no words by design). The glass pill does.
+- **The Edge glow style does not name the target application**, or say how to stop a hands-free recording (it has no words by design). The glass pill, the default, does both.
 
 ## Platform and operations
 

@@ -1,13 +1,9 @@
-using System.IO;
-using NAudio.Utils;
-using NAudio.Wave;
-
 namespace WinDictate.Core;
 
 /// <summary>
 /// Records microphone audio to an in-memory 16 kHz mono 16-bit WAV, which is
 /// the input format the speech pipeline expects. One instance per dictation session.
-/// Audio never touches disk.
+/// Audio never touches disk. Capture itself is Windows' own (<see cref="WaveInDevice"/>).
 /// </summary>
 public sealed class AudioRecorder : IAudioCapture
 {
@@ -18,13 +14,13 @@ public sealed class AudioRecorder : IAudioCapture
     /// <summary>Once audio has started, this long without a buffer means the device has gone.</summary>
     private const int StallLimitMs = 2000;
 
-    private WaveInEvent? _waveIn;
-    private MemoryStream? _ms;
-    private WaveFileWriter? _writer;
-    private readonly TaskCompletionSource<bool> _stopped =
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
+    /// <summary>How long to wait for the driver to hand over the last buffers.</summary>
+    private const int StopLimitMs = 1500;
+
     private readonly object _writeLock = new();
+    private readonly PcmBuffer _pcm = new();
     private readonly List<AudioLevel> _levels = new();
+    private WaveInDevice? _device;
     private long _sampleCount;
     private bool _stopping;
     private bool _captureStarted;
@@ -34,13 +30,7 @@ public sealed class AudioRecorder : IAudioCapture
     private System.Threading.Timer? _stallTimer;
 
     /// <summary>Product names of the current waveIn capture devices, by index.</summary>
-    public static IReadOnlyList<string> DeviceNames()
-    {
-        var names = new List<string>();
-        for (int i = 0; i < WaveInEvent.DeviceCount; i++)
-            names.Add(WaveInEvent.GetCapabilities(i).ProductName);
-        return names;
-    }
+    public static IReadOnlyList<string> DeviceNames() => WaveInDevice.Names();
 
     /// <summary>
     /// The device index to record from for these settings: the saved microphone
@@ -56,28 +46,16 @@ public sealed class AudioRecorder : IAudioCapture
 
     public void Start(int deviceIndex)
     {
-        var format = new WaveFormat(SpeechGate.SampleRate, 16, 1);
-        _ms = new MemoryStream();
-        _writer = new WaveFileWriter(new IgnoreDisposeStream(_ms), format);
-        _waveIn = new WaveInEvent
-        {
-            DeviceNumber = deviceIndex,
-            WaveFormat = format,
-            BufferMilliseconds = 30
-        };
-        _waveIn.DataAvailable += OnData;
-        _waveIn.RecordingStopped += OnRecordingStopped;
-        _waveIn.StartRecording();
+        var device = new WaveInDevice(OnData, OnDeviceFailed);
+        device.Start(deviceIndex, SpeechGate.SampleRate);
+        _device = device;
         _stallTimer = new System.Threading.Timer(_ => CheckForStall(), null, 500, 500);
     }
 
-    private void OnRecordingStopped(object? sender, StoppedEventArgs e)
+    /// <summary>Not asked to stop: the device was unplugged or disabled, or its driver failed.</summary>
+    private void OnDeviceFailed(string detail)
     {
-        _stopped.TrySetResult(true);
-        if (_stopRequested) return;
-        // Not asked to stop: the device was unplugged or disabled, or its driver failed.
-        string detail = e.Exception == null ? "" : $" ({e.Exception.GetType().Name} 0x{e.Exception.HResult:X8})";
-        RaiseLost("Microphone stopped while recording" + detail);
+        if (!_stopRequested) RaiseLost($"Microphone stopped while recording ({detail})");
     }
 
     /// <summary>A device that silently stops delivering buffers is treated as gone, too.</summary>
@@ -96,19 +74,19 @@ public sealed class AudioRecorder : IAudioCapture
         CaptureLost?.Invoke();
     }
 
-    private void OnData(object? sender, WaveInEventArgs e)
+    private void OnData(byte[] buffer, int count)
     {
         float peak = 0;
         bool firstAudio = false;
         lock (_writeLock)
         {
-            if (_stopping || _writer == null) return;
-            _writer.Write(e.Buffer, 0, e.BytesRecorded);
+            if (_stopping) return;
+            _pcm.Append(buffer.AsSpan(0, count));
             double sumAbs = 0;
             int samples = 0;
-            for (int i = 0; i + 1 < e.BytesRecorded; i += 2)
+            for (int i = 0; i + 1 < count; i += 2)
             {
-                short sample = BitConverter.ToInt16(e.Buffer, i);
+                short sample = BitConverter.ToInt16(buffer, i);
                 float abs = Math.Abs((int)sample) / 32768f;
                 if (abs > peak) peak = abs;
                 sumAbs += abs;
@@ -118,8 +96,8 @@ public sealed class AudioRecorder : IAudioCapture
             {
                 _levels.Add(new AudioLevel(samples, (float)(sumAbs / samples)));
                 _sampleCount += samples;
-                // StartRecording can return well before audio flows (Bluetooth
-                // headsets switching profile), so the first buffer is the real start.
+                // Starting can return well before audio flows (Bluetooth headsets
+                // switching profile), so the first buffer is the real start.
                 Interlocked.Exchange(ref _lastDataTick, Environment.TickCount64);
                 firstAudio = !_captureStarted;
                 Volatile.Write(ref _captureStarted, true);
@@ -132,46 +110,31 @@ public sealed class AudioRecorder : IAudioCapture
 
     public RecordingResult Stop()
     {
-        if (_waveIn == null || _ms == null || _writer == null)
-            throw new InvalidOperationException("Recorder was not started");
+        if (_device == null) throw new InvalidOperationException("Recorder was not started");
 
         _stopRequested = true;
         _stallTimer?.Dispose();
-        try { _waveIn.StopRecording(); }
-        catch (Exception ex) { Logger.Warn($"Stopping the microphone failed: {ex.GetType().Name} 0x{ex.HResult:X8}"); }
-        _stopped.Task.Wait(1500);
+        if (!_device.Stop(StopLimitMs)) Logger.Warn($"The microphone did not stop within {StopLimitMs} ms");
 
         lock (_writeLock)
         {
             _stopping = true;
-            _writer.Dispose(); // finalizes the WAV header inside _ms
-            _writer = null;
             double duration = _sampleCount / (double)SpeechGate.SampleRate;
-            byte[] audio = _ms.ToArray();
-            ForgetBuffer(); // the caller's copy is the only one left; it clears that after use
+            byte[] audio = _pcm.ToWav(SpeechGate.SampleRate);
+            _pcm.Clear(); // the caller's copy is the only one left; it clears that after use
             return new RecordingResult(audio, duration, _levels.ToArray());
         }
-    }
-
-    /// <summary>Overwrites the in-memory recording buffer with zeros. Audio is never written to disk.</summary>
-    private void ForgetBuffer()
-    {
-        if (_ms == null) return;
-        try { Array.Clear(_ms.GetBuffer()); } catch (ObjectDisposedException) { }
     }
 
     public void Dispose()
     {
         _stopRequested = true;
         _stallTimer?.Dispose();
-        try { _waveIn?.Dispose(); } catch { }
+        _device?.Dispose();
         lock (_writeLock)
         {
             _stopping = true;
-            try { _writer?.Dispose(); } catch { }
-            _writer = null;
-            ForgetBuffer();
+            _pcm.Clear();
         }
-        _ms?.Dispose();
     }
 }

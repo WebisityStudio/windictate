@@ -134,6 +134,98 @@ public class IndicatorSmokeTests
         }
     });
 
+    /// <summary>Nobody is holding a key, so the pill says how to stop for as long as it records.</summary>
+    [Fact]
+    public void HandsFree_ThePillSaysHowToStop() => Ui.Run(() =>
+    {
+        foreach (var look in Looks)
+        {
+            IndicatorTheme.Forced = look.Palette;
+            IndicatorTheme.ForcedAnimations = false;
+            var pill = new GlassPillWindow();
+            try
+            {
+                pill.ShowListening(IntPtr.Zero);
+                Ui.Pump(200);
+                Assert.Equal("", pill.HintShown);
+                foreach (string hint in new[] { "Ctrl+Alt to stop", "Stops in 30 seconds" })
+                {
+                    pill.ShowListening(IntPtr.Zero, hint);
+                    Ui.Speak(pill.SetLevel, 2600); // longer than an ordinary notice lasts
+                    Assert.True(pill.IsVisible, "the words must stay while the microphone is on");
+                    Assert.Equal(hint, pill.HintShown);
+                    AssertIsQuietOverlay(pill);
+                    Assert.True(pill.HintText.ActualWidth >= pill.HintText.DesiredSize.Width - pill.HintText.Margin.Left - 1, "the words must not be cut off");
+                    double right = pill.HintText.TransformToAncestor(pill.Capsule).Transform(new System.Windows.Point(pill.HintText.ActualWidth, 0)).X;
+                    Assert.True(right <= pill.Capsule.ActualWidth, "the words must fit in the capsule");
+                    Ui.Capture(pill, $"handsfree-pill-{look.Name}-{hint.Split(' ')[0].ToLowerInvariant().Replace('+', '-')}", look.Backdrop);
+                }
+                AssertComesBackWhenMinimised(pill);
+
+                pill.ShowWorking();
+                Ui.Pump(200);
+                Assert.Equal("", pill.HintShown);
+            }
+            finally
+            {
+                pill.Dispose();
+                IndicatorTheme.Forced = null;
+                IndicatorTheme.ForcedAnimations = null;
+            }
+        }
+    });
+
+    /// <summary>
+    /// Someone who chose the glow sees only the glow, also hands-free: it stays lit in silence,
+    /// and the pill appears just once, briefly, before the time limit.
+    /// </summary>
+    [Fact]
+    public void HandsFree_TheGlowStaysLit_WithoutThePill() => Ui.Run(() =>
+    {
+        foreach (var look in Looks)
+        {
+            IndicatorTheme.Forced = look.Palette;
+            IndicatorTheme.ForcedAnimations = false;
+            var indicator = new EdgeGlowIndicator();
+            try
+            {
+                indicator.ShowListening(IntPtr.Zero);
+                indicator.ShowListening(IntPtr.Zero, "Ctrl+Alt to stop");
+                Ui.Speak(indicator.SetLevel, 600);
+                indicator.SetLevel(0);
+                Ui.Pump(2500); // a long pause in speaking
+                Assert.False(indicator.Words.IsVisible, "the glow must not bring the pill with it");
+                Assert.True(indicator.Glow.IsVisible, "the glow must stay while the microphone is on");
+                AssertIsQuietOverlay(indicator.Glow);
+                Assert.True(Ui.Capture(indicator.Glow, $"handsfree-glow-{look.Name}-silent", look.Backdrop) > 200, "the glow must be visible in silence");
+                AssertComesBackWhenMinimised(indicator.Glow);
+
+                indicator.ShowListening(IntPtr.Zero, "Stops in 30 seconds", endingSoon: true);
+                Ui.Speak(indicator.SetLevel, 600);
+                Assert.True(indicator.Words.IsVisible, "the time limit must not come as a surprise");
+                Assert.True(indicator.Glow.IsVisible);
+                Ui.Speak(indicator.SetLevel, 4600);
+                Assert.False(indicator.Words.IsVisible, "the warning must clear by itself");
+                Assert.True(indicator.Glow.IsVisible, "the glow must outlast the warning");
+            }
+            finally
+            {
+                indicator.Dispose();
+                IndicatorTheme.Forced = null;
+                IndicatorTheme.ForcedAnimations = null;
+            }
+        }
+    });
+
+    /// <summary>"Show desktop" and "minimise all" must not hide the sign while the microphone is on.</summary>
+    private static void AssertComesBackWhenMinimised(Window window)
+    {
+        Win32.ShowWindow(new WindowInteropHelper(window).Handle, Win32.SW_SHOWMINNOACTIVE);
+        Ui.Pump(400);
+        Assert.Equal(WindowState.Normal, window.WindowState);
+        AssertIsQuietOverlay(window);
+    }
+
     [Theory]
     [InlineData(IndicatorStyle.Pill, true)]
     [InlineData(IndicatorStyle.Pill, false)]
@@ -195,7 +287,7 @@ public class IndicatorSmokeTests
 
         Assert.Equal(info.rcWork.Bottom, rect.Bottom);   // rests on the top edge of the taskbar
         int offCentre = Math.Abs(rect.Left + rect.Right - (info.rcWork.Left + info.rcWork.Right));
-        Assert.True(offCentre <= 2, $"should be centred on the work area (off by {offCentre / 2.0} px)");
+        Assert.True(offCentre <= 2, $"should be centred on the work area (off by {offCentre / 2.0} px): window {rect.Left}..{rect.Right}, work area {info.rcWork.Left}..{info.rcWork.Right}");
 
         if (expectedWidthFraction is double fraction)
         {

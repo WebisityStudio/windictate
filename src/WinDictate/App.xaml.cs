@@ -34,6 +34,7 @@ public partial class App : Application
     private Icon? _idleIcon;
     private Icon? _busyIcon;
     private ModelCheck? _modelProblem; // UI thread only
+    private bool _hookInstalled = true; // UI thread only
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -103,7 +104,9 @@ public partial class App : Application
         _controller.Start();
 
         _hotkeys = new HotkeyMonitor(_settings.Hotkey);
+        ApplyHandsFree();
         _hotkeys.SessionStarted += id => _controller!.OnSessionStarted(id);
+        _hotkeys.SessionHandsFree += id => _controller!.OnSessionHandsFree(id, _hotkeys!.ActiveHotkeyText);
         _hotkeys.SessionEnded += (id, reason) =>
         {
             _controller!.OnSessionEnded(id, reason);
@@ -130,14 +133,13 @@ public partial class App : Application
         Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
-        bool hookInstalled = true;
         try
         {
             _hook.Start();
         }
         catch (Exception ex)
         {
-            hookInstalled = false;
+            _hookInstalled = false;
             Logger.Error("Keyboard hook failed to install", ex);
             MessageBox.Show("WinDictate could not register its keyboard shortcut, so dictation will not start. " +
                 "Security software or a group policy may block low-level keyboard hooks.\n\n" + ex.Message,
@@ -146,8 +148,8 @@ public partial class App : Application
 
         ListenForExitRequests();
         SetupTray();
-        if (!hookInstalled) OnStatus("Shortcut unavailable");
-        Logger.Info($"Ready. Hotkey = {_hotkeys.ActiveHotkeyText}, hook {(hookInstalled ? "installed" : "NOT installed")}");
+        if (!_hookInstalled) OnStatus("Shortcut unavailable");
+        Logger.Info($"Ready. Hotkey = {_hotkeys.ActiveHotkeyText}, hook {(_hookInstalled ? "installed" : "NOT installed")}");
     }
 
     /// <summary>
@@ -276,7 +278,14 @@ public partial class App : Application
         if (_lastStatus != null) OnStatus(_lastStatus); // a status reported before the tray existed
     }
 
-    private string HotkeyHint() => $"Hold {_hotkeys!.ActiveHotkeyText} to dictate · Esc cancels";
+    private string HotkeyHint() => SettingsLogic.TrayHint(_hotkeys!.ActiveHotkeyText, _settings.HandsFree);
+
+    /// <summary>Hands-free is off unless the user has switched it on. A tap is any hold that would otherwise be ignored.</summary>
+    private void ApplyHandsFree()
+    {
+        _hotkeys!.TapLimitMs = Math.Max(_settings.MinHoldMs, HotkeyMonitor.MinimumTapMs);
+        _hotkeys.HandsFreeAllowed = _settings.HandsFree;
+    }
 
     private void OpenSettings(ToolStripMenuItem hotkeyInfo)
     {
@@ -287,10 +296,11 @@ public partial class App : Application
         win.Saved += () =>
         {
             _hotkeys!.Reconfigure(_settings.Hotkey);
+            ApplyHandsFree();
             hotkeyInfo.Text = HotkeyHint();
             _controller!.UpdateSettings(_settings);
             _indicators!.UseStyle(IndicatorFactory.ParseStyle(_settings.Indicator));
-            Logger.Info($"Settings updated. Hotkey = {_hotkeys.ActiveHotkeyText}, insert = {_settings.InsertMode}, indicator = {_settings.Indicator}");
+            Logger.Info($"Settings updated. Hotkey = {_hotkeys.ActiveHotkeyText}, insert = {_settings.InsertMode}, indicator = {_settings.Indicator}, hands-free = {(_settings.HandsFree ? "on" : "off")}");
         };
         win.Show();
         win.Activate();
@@ -350,6 +360,7 @@ public partial class App : Application
     {
         Dispatcher.BeginInvoke(() =>
         {
+            status = SettingsLogic.TrayStatus(status, _hookInstalled, _hotkeys?.Enabled ?? true);
             _lastStatus = status;
             if (_tray == null) return;
             var text = $"WinDictate - {status}";

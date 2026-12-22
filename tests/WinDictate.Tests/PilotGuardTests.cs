@@ -161,7 +161,7 @@ public sealed class PilotGuardTests
         Assert.Contains("<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>", buildProps);
         Assert.Contains("<Deterministic>true</Deterministic>", buildProps);
 
-        Assert.Contains("\"version\": \"10.0.404\"", File.ReadAllText(Path.Combine(Root, "global.json")));
+        Assert.Contains("\"version\": \"10.0.405\"", File.ReadAllText(Path.Combine(Root, "global.json")));
     }
 
     [Fact]
@@ -190,12 +190,22 @@ public sealed class PilotGuardTests
         string notices = File.ReadAllText(Path.Combine(Root, "pilot", "compliance", "THIRD-PARTY-NOTICES.txt"));
 
         string ortVersion = Regex.Match(cpm, @"Include=""Microsoft\.ML\.OnnxRuntime""\s+Version=""([^""]+)""").Groups[1].Value;
-        string naudioVersion = Regex.Match(cpm, @"Include=""NAudio\.WinMM""\s+Version=""([^""]+)""").Groups[1].Value;
 
         Assert.False(string.IsNullOrWhiteSpace(ortVersion));
-        Assert.False(string.IsNullOrWhiteSpace(naudioVersion));
         Assert.Contains($"Microsoft.ML.OnnxRuntime {ortVersion}", notices);
-        Assert.Contains($"NAudio.WinMM {naudioVersion}", notices);
+    }
+
+    /// <summary>Everything that ships, apart from WinDictate itself, comes from Microsoft (the lock file lists indirect packages too).</summary>
+    [Fact]
+    public void OnlyMicrosoftPackagesShip()
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppSource, "packages.lock.json")));
+        string[] packages = doc.RootElement.GetProperty("dependencies").EnumerateObject()
+            .SelectMany(framework => framework.Value.EnumerateObject()).Select(p => p.Name).Distinct().ToArray();
+        Assert.NotEmpty(packages);
+        Assert.All(packages, p => Assert.True(
+            p.StartsWith("Microsoft.", StringComparison.Ordinal) || p.StartsWith("System.", StringComparison.Ordinal),
+            $"{p} is not a Microsoft package"));
     }
 
     [Fact]

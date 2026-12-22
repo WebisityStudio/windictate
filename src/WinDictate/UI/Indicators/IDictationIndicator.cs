@@ -39,7 +39,14 @@ public interface IDictationIndicator : IDisposable
     /// The window being dictated into, used only to pick the monitor to appear on.
     /// Pass <see cref="IntPtr.Zero"/> for whichever window has focus now.
     /// </param>
-    void ShowListening(IntPtr targetWindow);
+    /// <param name="hint">
+    /// Words for a hands-free recording ("Ctrl+Alt to stop"). The pill keeps them on screen;
+    /// the glow is wordless by choice and leaves them out. Empty for hold-to-talk.
+    /// </param>
+    /// <param name="endingSoon">
+    /// The hint warns that the time limit is near. Every style shows it, the glow only briefly.
+    /// </param>
+    void ShowListening(IntPtr targetWindow, string hint = "", bool endingSoon = false);
 
     /// <summary>Latest microphone peak, 0..1. Cheap; expected about 30 times a second.</summary>
     void SetLevel(float peak);

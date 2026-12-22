@@ -30,6 +30,7 @@
     <Compile Include="..\..\src\WinDictate\Core\NativeMethods.cs" Link="Linked\NativeMethods.cs" />
     <Compile Include="..\..\src\WinDictate\Core\ParakeetAudio.cs" Link="Linked\ParakeetAudio.cs" />
     <Compile Include="..\..\src\WinDictate\Core\ParakeetDecoder.cs" Link="Linked\ParakeetDecoder.cs" />
+    <Compile Include="..\..\src\WinDictate\Core\PcmBuffer.cs" Link="Linked\PcmBuffer.cs" />
     <Compile Include="..\..\src\WinDictate\Core\SpeechGate.cs" Link="Linked\SpeechGate.cs" />
     <Compile Include="..\..\src\WinDictate\Core\TextInserter.cs" Link="Linked\TextInserter.cs" />
     <Compile Include="..\..\src\WinDictate\Core\Transcriber.cs" Link="Linked\Transcriber.cs" />

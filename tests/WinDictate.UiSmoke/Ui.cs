@@ -205,6 +205,12 @@ internal static class Ui
 /// <summary>The few Win32 reads the assertions need.</summary>
 internal static class Win32
 {
+    public const int SW_SHOWMINNOACTIVE = 7;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
     public const int GWL_EXSTYLE = -20;
     public const long WS_EX_TRANSPARENT = 0x00000020;
     public const long WS_EX_TOOLWINDOW = 0x00000080;

@@ -26,6 +26,9 @@ Tester: ______________________  Date: ____________  Laptop model and Windows bui
 | H-4 | Shortcut available | At every start in this plan | No "could not register its keyboard shortcut" message; if it appears, record which security software is installed | |
 | H-5 | Keyboard with AltGr (UK/European layout) | Type € (AltGr+4) and other AltGr characters in Word, watching the notification area | The characters type normally; no pill appears, nothing is inserted, and Windows' microphone icon does not appear | |
 | H-6 | Shortcut clash | If Ctrl+Alt clashes with another program, change it in Settings > Advanced and dictate | The new shortcut works; the tray menu shows it | |
+| H-7 | Hands-free (Settings > Advanced, off by default) | Switch it on, tap Ctrl+Alt in Notepad, let go, speak for about 60 s, tap again. Repeat with Edge glow | Pill: "Ctrl+Alt to stop" is visible the whole time. Edge glow: the glow stays lit the whole time, also in pauses, and no pill appears. The whole text appears after the second tap | |
+| H-8 | Hands-free ends by itself | Start hands-free and leave it for 5 minutes; start again and press Win+L | "Stops in 30 seconds" appears and the recording ends at 5 minutes; locking cancels it. Windows' microphone icon disappears both times | |
+| H-9 | Hands-free cancel, and off again | Start hands-free, speak, press Esc. Then switch hands-free off and tap Ctrl+Alt | "Cancelled", nothing inserted; once off, a tap does nothing (as H-3) | |
 | I-1 | Indicator follows the microphone | Hold Ctrl+Alt for 10 s while speaking | The pill is visible for the whole recording and disappears after insertion | |
 | I-2 | Target shown | Dictate into Outlook, Word, Teams and Edge | The pill names each app; never a document or e-mail title | |
 | I-3 | Edge glow | Settings: Edge glow, Preview, Save, dictate | The taskbar's top edge glows while recording; no words except for problems | |

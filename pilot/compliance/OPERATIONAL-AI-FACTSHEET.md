@@ -10,7 +10,7 @@ WinDictate Restricted Pilot {{VERSION}}.
 | Model source | Upstream weights: {{MODEL_UPSTREAM_REPOSITORY}} (revision `{{MODEL_UPSTREAM_REVISION}}`); pinned ONNX export: {{MODEL_REPOSITORY}} (revision `{{MODEL_REVISION}}`) |
 | Inference engine | Microsoft ONNX Runtime {{ONNXRUNTIME_VERSION}} (`Microsoft.ML.OnnxRuntime`, MIT), on the CPU, with ONNX Runtime telemetry explicitly disabled |
 | Where inference runs | **Locally, on the user's PC.** No cloud service, no server, no network |
-| Input | Audio from the user's microphone, captured only while the user holds the shortcut (up to 5 minutes), 16 kHz mono, held in memory (leading and trailing silence trimmed before recognition) |
+| Input | Audio from the user's microphone, captured only while the user holds the shortcut or, with the optional hands-free setting (off by default), between two presses of it (up to 5 minutes either way), 16 kHz mono, held in memory (leading and trailing silence trimmed before recognition) |
 | Output | Text with automatic punctuation and capitalisation, inserted where the user's cursor is |
 | Post-processing | Deterministic text tidying only: removal of non-speech annotations, unambiguous hesitation fillers (`um`, `uh`, `er`, `erm`), immediate accidental repeated function words, whitespace/punctuation tidying, and optional user-supplied custom word casing or `heard=written` replacements. No generative LLM or external AI cleanup |
 

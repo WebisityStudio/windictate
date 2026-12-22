@@ -20,6 +20,8 @@ public partial class GlassPillWindow : Window, IDictationIndicator
     private const double ListenWidth = 132;
     private const double CompactWidth = 56;
     private const double MaxNoticeWidth = 360;
+    private const double MaxTargetWidth = 170;      // the target application's name...
+    private const double MaxTargetWidthWithHint = 100; // ...and when it shares the capsule with a hint
     private const double NoticePadding = 34;        // left + right breathing room around a notice
     private const double RestingBottomMargin = 22;  // gap between the capsule and the taskbar
     private const double BarHeight = 18;
@@ -58,6 +60,7 @@ public partial class GlassPillWindow : Window, IDictationIndicator
         };
 
         SourceInitialized += (_, _) => IndicatorNative.MakeOverlay(new WindowInteropHelper(this).Handle);
+        IndicatorNative.RestoreWhenMinimised(this);
     }
 
     /// <summary>
@@ -72,7 +75,7 @@ public partial class GlassPillWindow : Window, IDictationIndicator
 
     // ----- IDictationIndicator -----
 
-    public void ShowListening(IntPtr targetWindow)
+    public void ShowListening(IntPtr targetWindow, string hint = "", bool endingSoon = false)
     {
         if (_disposed) return;
         bool fresh = Prepare(targetWindow);
@@ -83,23 +86,29 @@ public partial class GlassPillWindow : Window, IDictationIndicator
         StopPulse();
         ResetTick();
         ShowLayer(ListenLayer, animate: !fresh);
-        Morph(ListeningWidth(TargetApp.NameOf(targetWindow)), animate: !fresh);
+        Morph(ListeningWidth(TargetApp.NameOf(targetWindow), hint), animate: !fresh);
         StartRendering();
         Enter(fresh);
     }
 
-    /// <summary>Names the target application beside the waveform, widening the capsule to fit.</summary>
-    private double ListeningWidth(string target)
+    /// <summary>Names the target application (and any hint) beside the waveform, widening the capsule to fit.</summary>
+    private double ListeningWidth(string target, string hint)
     {
+        HintText.Text = hint;
+        HintText.Visibility = hint.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        TargetText.MaxWidth = hint.Length > 0 ? MaxTargetWidthWithHint : MaxTargetWidth;
         TargetText.Text = target;
         TargetText.Visibility = target.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (target.Length == 0) return ListenWidth;
+        if (target.Length == 0 && hint.Length == 0) return ListenWidth;
         ListenLayer.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         return Math.Clamp(Math.Ceiling(ListenLayer.DesiredSize.Width) + NoticePadding, ListenWidth, MaxNoticeWidth);
     }
 
     /// <summary>The target name currently shown while listening ("" if none). For the Windows tests.</summary>
     internal string TargetShown => TargetText.Visibility == Visibility.Visible ? TargetText.Text : "";
+
+    /// <summary>The hint currently shown while listening ("" if none). For the Windows tests.</summary>
+    internal string HintShown => _phase == Phase.Listening && HintText.Visibility == Visibility.Visible ? HintText.Text : "";
 
     public void SetLevel(float peak)
     {
@@ -347,6 +356,7 @@ public partial class GlassPillWindow : Window, IDictationIndicator
         RecDot.Fill = Frozen(_palette.Recording);
         Tick.Stroke = Frozen(_palette.Success);
         NoticeText.Foreground = ink;
+        HintText.Foreground = ink;
         // Slightly softer than the waveform, except in high contrast where every bit of contrast counts.
         TargetText.Foreground = SystemParameters.HighContrast ? ink : Frozen(Color.FromArgb(0xC8, _palette.Ink.R, _palette.Ink.G, _palette.Ink.B));
         foreach (Rectangle bar in _bars) bar.Fill = ink;

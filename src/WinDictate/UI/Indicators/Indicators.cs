@@ -19,10 +19,13 @@ public static class IndicatorFactory
 
 /// <summary>
 /// The edge-glow style as a whole: the glow itself for listening, working and
-/// done, plus a glass pill that appears only when something needs words.
+/// done, plus a glass pill that appears only when something needs words (a notice,
+/// or the warning that a hands-free recording is about to reach its limit).
 /// </summary>
 internal sealed class EdgeGlowIndicator : IDictationIndicator
 {
+    private const int EndingSoonMs = 4000;
+
     private readonly EdgeGlowWindow _glow = new();
     private readonly GlassPillWindow _words = new() { Lift = 8 };
 
@@ -32,9 +35,12 @@ internal sealed class EdgeGlowIndicator : IDictationIndicator
     /// <summary>The pill that carries worded notices (for the smoke tests).</summary>
     internal GlassPillWindow Words => _words;
 
-    public void ShowListening(IntPtr targetWindow)
+    public void ShowListening(IntPtr targetWindow, string hint = "", bool endingSoon = false)
     {
-        _words.HideNow();
+        // People choose the glow to keep the pill off their work, so hands-free shows no
+        // words either. The glow itself stays lit for as long as the microphone is on.
+        if (endingSoon) _words.ShowNotice(hint, NoticeKind.Info, EndingSoonMs);
+        else _words.HideNow();
         _glow.ShowListening(targetWindow);
     }
 

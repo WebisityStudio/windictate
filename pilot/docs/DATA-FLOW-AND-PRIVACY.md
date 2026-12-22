@@ -6,7 +6,7 @@ WinDictate Restricted Pilot {{VERSION}}. Everything below happens on the user's 
 
 | Data | Where it exists | How long | Written to disk |
 |---|---|---|---|
-| Microphone audio | Process memory | While the shortcut is held, until recognition ends; then overwritten | Never |
+| Microphone audio | Process memory | While the shortcut is held (or, with the optional hands-free setting, until it is pressed again), until recognition ends; then overwritten | Never |
 | Transcript | Process memory; the target application | Until inserted; the last one stays in memory for 2 minutes for "Copy last dictation" | Never by WinDictate (the user saves it in the target application) |
 | Clipboard | Windows clipboard | Milliseconds during a paste; undelivered text up to 2 minutes | No (excluded from clipboard history and cloud clipboard) |
 | Settings | `%LOCALAPPDATA%\WinDictate\settings.json` | Until uninstalled | Yes: preferences only, no dictated content |
@@ -16,8 +16,9 @@ WinDictate Restricted Pilot {{VERSION}}. Everything below happens on the user's 
 ## Microphone data
 
 - The microphone is opened when the shortcut is pressed and closed when it is released, cancelled, interrupted or ends at 5 minutes. WinDictate never listens in the background.
+- **Hands-free** (Settings > Advanced, off by default): a tap of the shortcut opens the microphone, and it stays open until the shortcut is pressed again, for at most 5 minutes. While it is on, speech near the PC is recorded in memory although no key is held, so the indicator stays on screen for the whole time. Esc, locking the PC, sleep and pausing WinDictate also close the microphone.
 - Audio is captured as 16 kHz mono 16-bit samples into a memory stream, in 30 ms buffers.
-- Each audio buffer WinDictate owns is overwritten with zeros once it is no longer needed: after recognition, or as soon as a recording is discarded. Discard happens when a recording is cancelled, too short (under 0.5 s), silent, or when the microphone was lost. Buffers inside the speech engine and the audio library are released to the .NET garbage collector, which frees but does not wipe them.
+- Each audio buffer WinDictate owns is overwritten with zeros once it is no longer needed: after recognition, or as soon as a recording is discarded. Discard happens when a recording is cancelled, too short (under 0.5 s), silent, or when the microphone was lost. The buffers Windows fills from the microphone are overwritten too. Buffers inside the speech engine are released to the .NET garbage collector, which frees but does not wipe them.
 - The level shown by the indicator and the Settings microphone test is a loudness number only. The Settings test listens for up to 6 seconds, keeps nothing and transcribes nothing.
 - No audio is ever written to a file. The source has no file-writing code outside settings and the log, and a guard test fails the build if any appears.
 
@@ -49,7 +50,7 @@ The previous clipboard content is held in memory only for the moment of the past
 
 ## Settings
 
-`settings.json` holds the shortcut, quick-tap threshold, insertion method, indicator style, trailing-space choice, microphone name and index, custom words, recording limit, sensitivity values, and the version of the pilot notice acknowledged. **Custom words** are entered by the user to fix capitalisation of acronyms or apply `heard=written` replacements deterministically after recognition; ask pilot users not to enter client names there. Settings from other builds of WinDictate (for example a cleanup endpoint or API key) are ignored and removed on the next save.
+`settings.json` holds the shortcut, quick-tap threshold, hands-free choice, insertion method, indicator style, trailing-space choice, microphone name and index, custom words, recording limit, sensitivity values, and the version of the pilot notice acknowledged. **Custom words** are entered by the user to fix capitalisation of acronyms or apply `heard=written` replacements deterministically after recognition; ask pilot users not to enter client names there. Settings from other builds of WinDictate (for example a cleanup endpoint or API key) are ignored and removed on the next save.
 
 ## Model storage
 

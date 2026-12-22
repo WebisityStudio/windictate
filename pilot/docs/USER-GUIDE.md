@@ -17,6 +17,16 @@ Each dictation can be up to 5 minutes long. You can start the next dictation whi
 
 **To cancel**, press **Esc** before you let go. Nothing is inserted, and the audio is thrown away.
 
+### Hands-free, for longer dictation
+
+If holding the keys is tiring, switch on **Hands-free** in Settings > Advanced. Then:
+
+1. **Tap Ctrl+Alt** and let go straight away. The indicator stays on screen for as long as the microphone is on: the pill also says "Ctrl+Alt to stop", and the Edge glow just stays lit.
+2. **Speak** for as long as you need, up to 5 minutes. "Stops in 30 seconds" appears before the limit (for a few seconds, if you use the Edge glow); what you said up to then is kept.
+3. **Tap Ctrl+Alt again** to finish. Stay in the same window, so the text can go in.
+
+**Esc** cancels and throws the audio away (the app in front gets the Esc key too). Locking the PC also cancels. Holding the keys still works as before. The microphone hears everything nearby while hands-free is on, so stop it before you talk to someone or answer a call.
+
 ## Check what you dictated
 
 - Names, amounts, account numbers, dates and acronyms are the most likely to be wrong. Read them carefully.
@@ -59,7 +69,7 @@ Right-click the microphone icon next to the clock:
 - **Indicator**: *Glass pill* (default: shows the target app's name) or *Edge glow* (the top edge of the taskbar lights up; no words). **Preview** shows it.
 - **Space after each dictation**: on by default so sentences do not run together.
 - **Microphone**: **Test** shows a moving bar when it hears you; nothing is recorded. Choose a specific microphone under Advanced.
-- **Advanced**: shortcut keys (if Ctrl+Alt clashes with another program), ignoring quick taps, pasting or typing, microphone, custom words.
+- **Advanced**: shortcut keys (if Ctrl+Alt clashes with another program), hands-free, quick taps, pasting or typing, microphone, custom words.
 - **Privacy (fixed in this pilot)**: no history, the clipboard is always put back, no network. These cannot be changed.
 
 ## Good habits

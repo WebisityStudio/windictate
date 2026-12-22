@@ -88,6 +88,31 @@ public class AppSettingsTests
     }
 
     [Fact]
+    public void HandEditedValues_CannotLiftTheRecordingLimit_OrBreakTheApp()
+    {
+        var high = AppSettings.Parse("""{ "MaxRecordSeconds": 3000000, "MinHoldMs": 99999, "Threads": 100000 }""");
+        Assert.Equal(300, high.MaxRecordSeconds);
+        Assert.Equal(5000, high.MinHoldMs);
+        Assert.Equal(64, high.Threads);
+
+        var low = AppSettings.Parse("""{ "MaxRecordSeconds": -1, "Hotkey": null, "InsertMode": null, "VocabularyHint": null, "Indicator": null, "MicDeviceName": null }""");
+        Assert.Equal(5, low.MaxRecordSeconds);
+        Assert.Equal("Ctrl+Alt", low.Hotkey);
+        Assert.Equal("paste", low.InsertMode);
+        Assert.Equal("", low.VocabularyHint);
+        Assert.Equal("pill", low.Indicator);
+        Assert.Equal("", low.MicDeviceName);
+    }
+
+    [Fact]
+    public void HandsFree_IsOff_UntilTheUserSwitchesItOn()
+    {
+        Assert.False(new AppSettings().HandsFree);
+        Assert.False(AppSettings.Parse("""{ "Hotkey": "Ctrl+Alt" }""").HandsFree); // settings from an earlier version
+        Assert.True(new AppSettings { HandsFree = true }.Clone().HandsFree);
+    }
+
+    [Fact]
     public void RoundTrip_PreservesValues()
     {
         var original = new AppSettings { SilenceThreshold = 0.002, MinVoicedMs = 200, Hotkey = "Ctrl+Shift" };

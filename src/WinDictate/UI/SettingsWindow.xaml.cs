@@ -83,6 +83,7 @@ public partial class SettingsWindow : Window
         TypeRadio.IsChecked = type;
         PasteRadio.IsChecked = !type;
         TrailingSpaceBox.IsChecked = _settings.AddTrailingSpace;
+        HandsFreeBox.IsChecked = _settings.HandsFree;
         bool glow = IndicatorFactory.ParseStyle(_settings.Indicator) == IndicatorStyle.Glow;
         IndicatorGlowRadio.IsChecked = glow;
         IndicatorPillRadio.IsChecked = !glow;
@@ -276,7 +277,7 @@ public partial class SettingsWindow : Window
         if (!int.TryParse(MinHoldBox.Text, out int minHold) || minHold < 0 || minHold > 5000)
         {
             AdvancedToggle.IsChecked = true; // show the field the message is about
-            MessageBox.Show(this, "\"Ignore quick taps\" must be a number between 0 and 5000.", "WinDictate",
+            MessageBox.Show(this, "\"Quick taps\" must be a number between 0 and 5000.", "WinDictate",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -286,6 +287,7 @@ public partial class SettingsWindow : Window
         _settings.VocabularyHint = VocabBox.Text.Trim();
         _settings.InsertMode = TypeRadio.IsChecked == true ? "type" : "paste";
         _settings.AddTrailingSpace = TrailingSpaceBox.IsChecked == true;
+        _settings.HandsFree = HandsFreeBox.IsChecked == true;
         _settings.Indicator = SelectedIndicator() == IndicatorStyle.Glow ? "glow" : "pill";
         SaveMicChoice();
 

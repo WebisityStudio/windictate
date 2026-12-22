@@ -78,4 +78,19 @@ public sealed class SettingsLogicTests
     [InlineData(null, null, null, "")]
     public void TargetApp_GetsAShortFriendlyName(string? description, string? product, string? file, string expected) =>
         Assert.Equal(expected, TargetApp.Friendly(description, product, file));
+
+    [Theory]
+    [InlineData("Ready", true, true, "Ready")]
+    [InlineData("Ready", false, true, "Shortcut unavailable")] // the model finished loading, but dictation cannot start
+    [InlineData("Ready", true, false, "Paused")]
+    [InlineData("Transcribing…", true, false, "Transcribing…")]
+    public void TrayStatus_IsReadyOnlyWhenDictationCanStart(string status, bool shortcutWorks, bool enabled, string expected) =>
+        Assert.Equal(expected, SettingsLogic.TrayStatus(status, shortcutWorks, enabled));
+
+    [Fact]
+    public void TrayHint_SaysHowTheShortcutWorksNow()
+    {
+        Assert.Equal("Hold Ctrl+Alt to dictate · Esc cancels", SettingsLogic.TrayHint("Ctrl+Alt", handsFree: false));
+        Assert.Equal("Hold Right Ctrl, or tap to start and stop · Esc cancels", SettingsLogic.TrayHint("Right Ctrl", handsFree: true));
+    }
 }

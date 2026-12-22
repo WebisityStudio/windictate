@@ -87,6 +87,28 @@ internal static class IndicatorNative
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
+    private const int SW_SHOWNOACTIVATE = 4;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    /// <summary>
+    /// Puts an overlay straight back when something minimises it ("Show desktop",
+    /// "minimise all"): the sign that the microphone is on must not disappear while it is on.
+    /// </summary>
+    public static void RestoreWhenMinimised(System.Windows.Window window) =>
+        window.StateChanged += (_, _) =>
+        {
+            if (window.WindowState != System.Windows.WindowState.Minimized) return;
+            window.Dispatcher.BeginInvoke(() =>
+            {
+                // Not through WindowState, which would also take the focus.
+                IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+                if (hwnd != IntPtr.Zero && window.IsVisible) ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            });
+        };
+
     /// <summary>
     /// Makes a window click-through, keeps it out of Alt+Tab and stops it ever
     /// taking focus from the app the user is dictating into.

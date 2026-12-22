@@ -72,22 +72,29 @@ public static class TranscriptText
         new(@"\s*" + RemovedRun + @"\s*", RegexOptions.CultureInvariant);
 
     // Unambiguous non-lexical hesitation fillers ("Um, we should", "we, uh, need").
-    // Never touches real English words such as "so", "like", "well" or "actually".
+    // Never touches real English words such as "so", "like", "well", "actually" or "err",
+    // nor capitals: ERM (enterprise risk management), ER and UM are abbreviations.
+    private const string Filler = "(?:[Uu]m+|[Uu]h+|[Ee]r(?:m+)?|[Hh]mm+)";
     private static readonly Regex LeadingFiller =
-        new(@"^(?:(?:um+|uh+|er+m?|ah+|hmm+)\b[,\s]*)+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        new(@"^(?:(?:" + Filler + @"|[Aa]h+)\b[,\s]*)+", RegexOptions.CultureInvariant);
+    // At the start of a later sentence: "Done. Um, we should" -> "Done. We should".
+    private static readonly Regex SentenceStartFiller =
+        new(@"([.!?]\s+)(?:" + Filler + @"\b[,\s]*)+(\p{L})", RegexOptions.CultureInvariant);
+    // A sentence of its own at the end: "Done. Um." -> "Done."
+    private static readonly Regex TrailingFillerSentence =
+        new(@"(?<=[.!?])\s+" + Filler + @"\b[.!?]?$", RegexOptions.CultureInvariant);
     private static readonly Regex MidFiller =
-        new(@"(?:,\s*|\s+)(?:um+|uh+|er+m?|hmm+)\b(?:\s*,|\s+(?=[A-Za-z]))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        new(@"(?:,\s*|\s+)" + Filler + @"\b(?:\s*,|\s+(?=[A-Za-z]))", RegexOptions.CultureInvariant);
     private static readonly Regex TrailingFiller =
-        new(@"(?:,\s*|\s+)(?:um+|uh+|er+m?|hmm+)\b([.!?]?)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        new(@"(?:,\s*|\s+)" + Filler + @"\b([.!?]?)$", RegexOptions.CultureInvariant);
+    // "that that" and "had had" are left out: both are ordinary English ("he had had a loan").
     private static readonly Regex StutteredWord =
-        new(@"\b(the|a|an|to|of|in|on|at|for|with|and|or|but|that|this|we|i|it|is|was|are|be|have|had)\s+\1\b",
+        new(@"\b(the|a|an|to|of|in|on|at|for|with|and|or|but|this|we|i|it|is|was|are|be|have)\s+(\1)\b",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex SpaceBeforePunct =
-        new(@"\s+([.,!?;:])", RegexOptions.CultureInvariant);
+        new(@"\s+([,!?;:]|\.(?!\d))", RegexOptions.CultureInvariant); // but not before a decimal: "is .5%"
     private static readonly Regex DoubleComma =
         new(@",\s*,+", RegexOptions.CultureInvariant);
-    private static readonly Regex SentenceStartAfterPeriod =
-        new(@"([.!?]\s+)([a-z])", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// The exact text to insert: trimmed, plus one trailing space when enabled so
@@ -127,8 +134,9 @@ public static class TranscriptText
     /// <summary>
     /// Safe, deterministic post-recognition tidy: removes unambiguous hesitation
     /// fillers (um/uh/er/erm), collapses accidental repeated function words, tidies
-    /// sentence capitalisation and punctuation spacing, and applies optional custom
-    /// word casing or <c>heard=written</c> replacements.
+    /// punctuation spacing, and applies optional custom word casing or
+    /// <c>heard=written</c> replacements. The model's own capitals are kept: a full stop
+    /// is not always the end of a sentence ("e.g. the", "approx. five", "vs. last year").
     /// </summary>
     public static string Tidy(string raw, string? vocabularyHint = null)
     {
@@ -136,19 +144,22 @@ public static class TranscriptText
         if (text.Length == 0) return "";
 
         text = LeadingFiller.Replace(text, "");
+        text = SentenceStartFiller.Replace(text, m => m.Groups[1].Value + m.Groups[2].Value.ToUpperInvariant());
+        text = TrailingFillerSentence.Replace(text, "");
         text = MidFiller.Replace(text, m => m.Value.StartsWith(',') && m.Value.EndsWith(',') ? ", " : " ");
         text = TrailingFiller.Replace(text, "$1");
-        text = StutteredWord.Replace(text, "$1");
+        text = StutteredWord.Replace(text, m =>
+            IsAbbreviation(m.Groups[1].Value) || IsAbbreviation(m.Groups[2].Value) ? m.Value : m.Groups[1].Value);
         text = DoubleComma.Replace(text, ",");
         text = SpaceBeforePunct.Replace(text, "$1");
         text = Whitespace.Replace(text, " ").Trim();
 
         if (text.Length == 0) return "";
 
-        // Capitalise the first letter if filler removal exposed a lowercase sentence start.
-        if (char.IsLower(text[0]))
+        // Capitalise the first letter if filler removal exposed a lowercase sentence start,
+        // but not in names written that way (iPhone, eBay).
+        if (char.IsLower(text[0]) && !text.TakeWhile(char.IsLetter).Any(char.IsUpper))
             text = char.ToUpperInvariant(text[0]) + text[1..];
-        text = SentenceStartAfterPeriod.Replace(text, m => m.Groups[1].Value + char.ToUpperInvariant(m.Groups[2].Value[0]));
 
         if (!string.IsNullOrWhiteSpace(vocabularyHint))
             text = ApplyCustomWords(text, vocabularyHint);
@@ -195,6 +206,9 @@ public static class TranscriptText
         }
         return result;
     }
+
+    /// <summary>"IT", "OR": written in capitals, so not a repeat of the small word ("I told IT it was down").</summary>
+    private static bool IsAbbreviation(string word) => word.Length > 1 && word.All(char.IsUpper);
 
     private static string RemoveIfAnnotation(Match m) =>
         IsAnnotation(m.Groups[1].Value) ? Removed.ToString() : m.Value;

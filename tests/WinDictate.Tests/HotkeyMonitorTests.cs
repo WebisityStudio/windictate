@@ -543,4 +543,175 @@ public class HotkeyMonitorTests
             previous = log[i].Id;
         }
     }
+
+    // ----- Hands-free (off by default) -----
+
+    private long _now = 1000;
+
+    private void AllowHandsFree(string hotkey = "Ctrl+Alt")
+    {
+        _monitor.Reconfigure(hotkey);
+        _monitor.HandsFreeAllowed = true;
+        _monitor.TapLimitMs = 500;
+        _monitor.Clock = () => _now;
+        _monitor.SessionHandsFree += _ => _events.Add("hands-free");
+    }
+
+    private void Tap()
+    {
+        Press(LCtrl);
+        Press(LAlt);
+        _now += 150;
+        Release(LAlt);
+        Release(LCtrl);
+    }
+
+    [Fact]
+    public void HandsFree_IsOffByDefault_SoATapJustEnds()
+    {
+        _monitor.SessionHandsFree += _ => _events.Add("hands-free");
+        Tap();
+        Assert.False(_monitor.HandsFreeAllowed);
+        Assert.Equal(new[] { "start", "end" }, _events);
+    }
+
+    [Fact]
+    public void HandsFree_TapStarts_NextPressStops_AndLettingGoDoesNotStartAnother()
+    {
+        AllowHandsFree();
+        Tap();
+        Assert.Equal(new[] { "start", "hands-free" }, _events);
+        _now += 90_000;
+        Press(LCtrl);
+        Press(LAlt);
+        Assert.Equal(new[] { "start", "hands-free", "end" }, _events); // at once, on the press
+        Press(LAlt); // auto-repeat
+        Release(LAlt);
+        Release(LCtrl);
+        Assert.Equal(3, _events.Count);
+        Assert.False(_monitor.NeedsWatchdog);
+
+        Tap(); // and it can be used again
+        Assert.Equal(new[] { "start", "hands-free" }, _events.Skip(3));
+    }
+
+    [Fact]
+    public void HandsFree_WorksWithASingleKey()
+    {
+        AllowHandsFree("Right Ctrl");
+        Press(RCtrl);
+        _now += 100;
+        Release(RCtrl);
+        _now += 5000;
+        Press(RCtrl);
+        Release(RCtrl);
+        Assert.Equal(new[] { "start", "hands-free", "end" }, _events);
+    }
+
+    [Fact]
+    public void HandsFree_HoldingStillEndsOnRelease()
+    {
+        AllowHandsFree();
+        Press(LCtrl);
+        Press(LAlt);
+        _now += 500; // the limit itself is a hold
+        Release(LAlt);
+        Release(LCtrl);
+        Assert.Equal(new[] { "start", "end" }, _events);
+    }
+
+    [Fact]
+    public void HandsFree_TypingDoesNotLoseTheDictation_ButEscCancelsIt()
+    {
+        AllowHandsFree();
+        Tap();
+        Press(KeyE); Release(KeyE);
+        Press(LCtrl); Release(LCtrl);                 // part of the shortcut only
+        PressAltGr(); Press(0x34); Release(0x34); ReleaseAltGr(); // €
+        Assert.Equal(new[] { "start", "hands-free" }, _events);
+        Press(Esc); Release(Esc);
+        Assert.Equal(new[] { "start", "hands-free", "cancel" }, _events);
+        Tap();
+        Assert.Equal("hands-free", _events[^1]); // Esc leaves the shortcut working
+    }
+
+    [Fact]
+    public void HandsFree_AShortcutOfAnotherProgram_NeverStartsIt()
+    {
+        AllowHandsFree();
+        Press(LCtrl);
+        Press(LAlt);
+        _now += 50;
+        Press(KeyE); // Ctrl+Alt+E
+        Release(KeyE);
+        Release(LAlt);
+        Release(LCtrl);
+        Assert.Equal(new[] { "start", "cancel" }, _events);
+    }
+
+    [Fact]
+    public void HandsFree_LockOrSleepCancels()
+    {
+        AllowHandsFree();
+        Tap();
+        _monitor.Reset();
+        Assert.Equal(new[] { "start", "hands-free", "cancel" }, _events);
+    }
+
+    [Fact]
+    public void HandsFree_PausingOrChangingTheShortcut_StopsTheMicrophone_AndKeepsWhatWasSaid()
+    {
+        AllowHandsFree();
+        Tap();
+        _monitor.Enabled = false;
+        Assert.Equal(new[] { "start", "hands-free", "stop" }, _events);
+        Tap(); // paused: nothing starts
+        Assert.Equal(3, _events.Count);
+        _monitor.Enabled = true;
+        Tap();
+        _monitor.Reconfigure("Right Ctrl");
+        Assert.Equal(new[] { "start", "hands-free", "stop" }, _events.Skip(3));
+    }
+
+    [Fact]
+    public void HandsFree_TheTimeLimitEndsIt()
+    {
+        long id = 0;
+        _monitor.SessionStarted += started => id = started;
+        AllowHandsFree();
+        Tap();
+        Assert.True(_monitor.StopSession(id));
+        Assert.Equal(new[] { "start", "hands-free", "stop" }, _events);
+    }
+
+    [Fact]
+    public void HandsFree_WatchdogLeavesItRunning_ButSeesAPressTheHookMissed()
+    {
+        AllowHandsFree();
+        Tap();
+        for (int i = 0; i < 20; i++) Assert.True(_monitor.WatchdogTick());
+        PressAltGr(); // Windows reports AltGr as Ctrl+Alt; it must not count
+        Assert.True(_monitor.WatchdogTick());
+        ReleaseAltGr();
+        Assert.Equal(new[] { "start", "hands-free" }, _events);
+
+        _physicallyDown.Add(LCtrl); // pressed, but the hook never delivers it
+        _physicallyDown.Add(LAlt);
+        Assert.True(_monitor.WatchdogTick());
+        Assert.Equal(new[] { "start", "hands-free", "end" }, _events);
+        _physicallyDown.Clear();
+        Assert.False(_monitor.WatchdogTick());
+    }
+
+    [Fact]
+    public void HandsFree_WatchdogIgnoresTheTapThatStartedIt()
+    {
+        AllowHandsFree();
+        Press(LCtrl);
+        Press(LAlt);
+        _now += 100;
+        _monitor.OnKeyEvent(LAlt, false); // Windows updates its key state only after the hook returns
+        Assert.True(_monitor.WatchdogTick());
+        Assert.Equal(new[] { "start", "hands-free" }, _events);
+    }
 }

@@ -45,6 +45,7 @@ public partial class EdgeGlowWindow : Window
             FadeOutAndHide();
         };
         SourceInitialized += (_, _) => IndicatorNative.MakeOverlay(new WindowInteropHelper(this).Handle);
+        IndicatorNative.RestoreWhenMinimised(this);
     }
 
     public void ShowListening(IntPtr targetWindow)

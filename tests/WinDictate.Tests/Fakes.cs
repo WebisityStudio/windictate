@@ -15,7 +15,8 @@ internal sealed class FakeOverlay : IDictationOverlay
         get { lock (_lock) return _calls.ToArray(); }
     }
 
-    public void ShowListening(IntPtr targetWindow) => Add("listening");
+    public void ShowListening(IntPtr targetWindow, string hint = "", bool endingSoon = false) =>
+        Add(hint.Length > 0 ? (endingSoon ? "ending:" : "listening:") + hint : "listening");
     public void ShowStatus(string text) => Add("status:" + text);
     public void SetLevel(float peak) { }
     public void Flash(string text, bool success, int holdMs) => Add((holdMs >= 2000 ? "notice:" : "flash:") + text);

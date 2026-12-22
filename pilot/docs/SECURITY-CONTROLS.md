@@ -42,14 +42,16 @@ WinDictate Restricted Pilot {{VERSION}}, commit `{{COMMIT_SHORT}}`. Each control
 | Lock, sleep, secure desktop | The session is cancelled and its audio discarded; dictations finished before a lock go to the clipboard instead of being typed after unlock | Unit tests `WorkstationLockedAfterADictation_…`, `KeysLost_DiscardsTheAudio_WithANotice`; UAT S-1, S-2 |
 | No blind typing during key presses | Insertion waits until no modifier key is held (then the clipboard after 4 s) | Unit tests `NothingIsInserted_WhileModifierKeysAreHeld`, `ModifiersHeldTooLong_…` |
 
-## 5. Recording only while the shortcut is held
+## 5. Recording only when the user starts it
 
 | Control | Enforcement | Verification |
 |---|---|---|
-| Push-to-talk only | Recording starts when the shortcut goes down and stops when it is released; there is no continuous or background mode | Unit tests (`HotkeyMonitorTests`, controller tests); UAT H-1 |
-| Missed key release cannot keep the microphone open | Watchdog ends the session within about 0.2 s when the keys are no longer held | `HotkeyWatchdogTests`; UAT S-2 |
+| Push-to-talk by default | Recording starts when the shortcut goes down and stops when it is released; there is no background mode | Unit tests (`HotkeyMonitorTests`, controller tests); UAT H-1 |
+| Hands-free is opt-in | Off unless the user switches it on (Settings > Advanced). A tap then records without the keys being held, until the shortcut is pressed again. It can never start by itself. It ends at the 5-minute limit, on lock, sleep, a lost microphone, Esc, or when WinDictate is paused or closed | Unit tests `HandsFree_…` in `HotkeyMonitorTests` and `DictationControllerTests`; UAT H-7 to H-9 |
+| Hands-free is always visible | The chosen indicator stays on screen for as long as the microphone is on, also during silence. The glass pill (default) also shows "Ctrl+Alt to stop"; the Edge glow has no words. Both show "Stops in 30 seconds" before the limit | Unit tests `HandsFree_SaysHowToStop_…`, `HandsFree_WarnsBeforeTheTimeLimit`; Windows tests `HandsFree_ThePillSaysHowToStop`, `HandsFree_TheGlowStaysLit_WithoutThePill`; UAT H-7 |
+| Missed key release cannot keep the microphone open | Hold-to-talk: a watchdog ends the session within about 0.2 s when the keys are no longer held. Hands-free: the watchdog also notices the shortcut being pressed to stop if the hook missed it | `HotkeyWatchdogTests`; UAT S-2 |
 | Lost microphone ends the recording | Device stop or 2 s without audio ends the session; audio discarded; notice shown | Unit test `MicrophoneUnplugged_…`; UAT D-1 |
-| Cancel route | Esc (or any other key) before letting go | Unit tests; UAT H-2 |
+| Cancel route | Esc (or any other key) before letting go; hands-free: Esc | Unit tests; UAT H-2 |
 | AltGr never opens the microphone | AltGr's added Ctrl event is ignored, so typing € and other AltGr characters is not Ctrl+Alt | Unit tests `TypingWithAltGr_NeverStartsADictation`, `RealCtrl_WithAltGr_StillCounts`; UAT H-5 |
 | Hotkey failure is reported | A message if the keyboard hook cannot be installed; tray shows "Shortcut unavailable" | Code review; UAT H-4 |
 | Indicator | Shows while the microphone captures; disappears when it stops | Unit and Windows tests; UAT I-1 |
@@ -65,9 +67,9 @@ WinDictate Restricted Pilot {{VERSION}}, commit `{{COMMIT_SHORT}}`. Each control
 
 | Control | Detail |
 |---|---|
-| Pinned toolchain | .NET SDK {{SDK_VERSION}} (`global.json`, roll-forward disabled); .NET runtime {{RUNTIME_VERSION}}, the latest security release at build time |
+| Pinned toolchain | .NET SDK {{SDK_VERSION}} (`global.json`, roll-forward disabled); .NET runtime {{RUNTIME_VERSION}}. Check it against Microsoft's current .NET 10 security release before every build |
 | Locked dependencies | `NuGet.config` package source mapping, `Directory.Packages.props` central versions, `packages.lock.json` for every project (including `ReleaseKit`); restore in locked mode |
-| Minimal dependencies | NAudio reduced to the waveIn part; native speech engine for x64 only; first-party Win32 P/Invokes restricted to `System32`; the release tool uses no packages |
+| Minimal dependencies | The Microsoft speech engine is the only package shipped, and every bundled library outside WinDictate's own code comes from Microsoft; the microphone is read through Windows' own `winmm.dll`; native speech engine for x64 only; first-party Win32 P/Invokes restricted to `System32`; the release tool uses no packages |
 | Deterministic, symbol-free build | No PDBs or build-machine paths in the output |
 | SBOM | CycloneDX 1.5 (`04-Compliance/SBOM.cdx.json`) and CSV; every shipped file mapped to a component |
 | Hashes | SHA-256 of every file (`05-Release/SHA256SUMS.txt`) and of the ZIP |
@@ -76,4 +78,4 @@ WinDictate Restricted Pilot {{VERSION}}, commit `{{COMMIT_SHORT}}`. Each control
 
 ## 8. Not provided (see KNOWN-LIMITATIONS.md)
 
-The program and scripts are not code-signed. There is no centrally managed policy file, and no automatic updates. Security updates to the bundled .NET runtime need a new pilot build.
+The program and scripts are not code-signed. There is no centrally managed policy file (so hands-free cannot be switched off centrally), and no automatic updates. Security updates to the bundled .NET runtime need a new pilot build.

@@ -13,7 +13,6 @@
     <!-- Runtime dependencies -->
     <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
     <PackageVersion Include="Microsoft.ML.OnnxRuntime.Managed" Version="1.32.0" />
-    <PackageVersion Include="NAudio.WinMM" Version="2.2.1" />
 
     <!-- Test-only dependencies (never shipped) -->
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />

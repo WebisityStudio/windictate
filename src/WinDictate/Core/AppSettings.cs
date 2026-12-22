@@ -18,6 +18,9 @@ public sealed class AppSettings
 {
     public string Hotkey { get; set; } = "Ctrl+Alt";
     public int MinHoldMs { get; set; } = 500;
+    // Off: record only while the shortcut is held. On: a tap also starts a recording
+    // that goes on until the shortcut is pressed again (or the recording limit).
+    public bool HandsFree { get; set; }
     public int MaxRecordSeconds { get; set; } = 300;
     public string VocabularyHint { get; set; } = "";
     public string InsertMode { get; set; } = "paste"; // "paste" or "type"
@@ -107,7 +110,31 @@ public sealed class AppSettings
 
     /// <summary>Reads settings JSON. Properties missing from older files keep their defaults; unknown ones are ignored.</summary>
     internal static AppSettings Parse(string json) =>
-        JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
+        (JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings()).Normalised();
+
+    /// <summary>The longest a recording can be, whatever settings.json says.</summary>
+    internal const int MaxRecordSecondsLimit = 300;
+
+    /// <summary>
+    /// Brings hand-edited values back into range, so the file cannot switch off a
+    /// safeguard (the recording limit) or stop the app or its Settings window working.
+    /// </summary>
+    private AppSettings Normalised()
+    {
+        var defaults = new AppSettings();
+        Hotkey ??= defaults.Hotkey;
+        VocabularyHint ??= defaults.VocabularyHint;
+        InsertMode ??= defaults.InsertMode;
+        Indicator ??= defaults.Indicator;
+        MicDeviceName ??= defaults.MicDeviceName;
+        NoticeAcknowledged ??= defaults.NoticeAcknowledged;
+        MaxRecordSeconds = Math.Clamp(MaxRecordSeconds, 5, MaxRecordSecondsLimit);
+        MinHoldMs = Math.Clamp(MinHoldMs, 0, 5000); // the range Settings accepts
+        MinVoicedMs = Math.Clamp(MinVoicedMs, 0, 5000);
+        SilenceThreshold = Math.Clamp(SilenceThreshold, 0, 1);
+        Threads = Math.Clamp(Threads, 0, 64);
+        return this;
+    }
 
     internal static string Serialize(AppSettings settings) =>
         JsonSerializer.Serialize(settings, JsonOptions);

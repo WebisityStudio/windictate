@@ -45,7 +45,8 @@ internal sealed class IndicatorPresenter : IDictationOverlay, IDisposable
         old.Dispose();
     }
 
-    public void ShowListening(IntPtr targetWindow) => Post(() => _indicator.ShowListening(targetWindow));
+    public void ShowListening(IntPtr targetWindow, string hint = "", bool endingSoon = false) =>
+        Post(() => _indicator.ShowListening(targetWindow, hint, endingSoon));
 
     public void ShowStatus(string text) => Post(() => Show(IndicatorCues.ForStatus(text), MinimumNoticeMs));
 

@@ -24,12 +24,13 @@ This restricted build is for a controlled workplace pilot: post-event dictation 
 - **Offline operation.** Recognition runs on the PC with the bundled model. The program contains no network code: no update check, no telemetry, no model download, no cleanup service. It works with networking switched off.
 - **No external cleanup.** The optional AI clean-up feature of the open-source version is removed from this build: there is no code, no setting and no endpoint.
 - **No transcript history.** Nothing dictated is saved. The history option of the open-source version is removed.
-- **No audio files.** Audio is held in memory only while the shortcut is held, is overwritten once the dictation is finished, and is never written to disk.
+- **No audio files.** Audio is held in memory only while recording, is overwritten once the dictation is finished, and is never written to disk.
 - **Clipboard.** When text is pasted, the user's clipboard is put back straight afterwards. Dictated text is marked so that Windows clipboard history and cloud clipboard leave it out.
 
 ## The user stays in control
 
-- Recording happens only while the shortcut is held, up to 5 minutes per dictation. Pressing **Esc** (or any other key) before letting go cancels it, and the audio is discarded.
+- By default, recording happens only while the shortcut is held, up to 5 minutes per dictation. Pressing **Esc** (or any other key) before letting go cancels it, and the audio is discarded.
+- **Hands-free is optional and off by default.** A user who cannot or does not want to hold the keys can switch it on: tap to start, tap to stop, with the indicator on screen throughout and the same 5-minute limit.
 - A small indicator above the taskbar shows when the microphone is recording, and names the application the text will go into.
 - Text is only inserted into the window (and, where Windows exposes it, the field) where the dictation started. If the focus has moved, the text goes to the clipboard instead, with a notice.
 - **Review everything.** Speech recognition can mishear names, numbers, amounts, acronyms and specialist terms. The first-run notice says so, and the user must acknowledge it before dictating.

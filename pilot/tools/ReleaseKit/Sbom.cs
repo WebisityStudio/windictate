@@ -252,8 +252,6 @@ public static class Sbom
         "Microsoft.ML.OnnxRuntime.Managed" => "Managed .NET bindings to Microsoft ONNX Runtime",
         "System.Numerics.Tensors" => "Tensor primitives required by Microsoft.ML.OnnxRuntime.Managed",
         "System.Memory" => "Span/Memory compatibility package referenced by Microsoft.ML.OnnxRuntime.Managed (built into .NET 10, no file shipped)",
-        "NAudio.Core" => "Audio formats and the in-memory WAV writer",
-        "NAudio.WinMM" => "Microphone capture through the Windows waveIn API",
         _ => description.Length > 140 ? description[..137] + "..." : description
     };
 

@@ -3,10 +3,11 @@ namespace WinDictate.Core;
 /// <summary>Why a dictation session ended.</summary>
 public enum SessionEndReason
 {
-    /// <summary>The user let go of the hotkey: transcribe and insert.</summary>
+    /// <summary>The user let go of the hotkey, or pressed it again to end a hands-free
+    /// dictation: transcribe and insert.</summary>
     Released,
 
-    /// <summary>Ended by the app at the recording time limit: transcribe and insert.</summary>
+    /// <summary>Ended by the app (recording time limit, or paused from the tray): transcribe and insert.</summary>
     Stopped,
 
     /// <summary>Another key was pressed, the hotkey changed, or the workstation locked or is
@@ -32,6 +33,12 @@ public static class SessionEndReasonExtensions
 /// poisons the combo until fully released, so AltGr-style typing (Ctrl+Alt+letter
 /// on many European layouts) never produces an accidental dictation.
 ///
+/// Hands-free (only when <see cref="HandsFreeAllowed"/>, off by default): letting go
+/// within <see cref="TapLimitMs"/> keeps the session going instead of ending it.
+/// Pressing the hotkey again ends it; Esc cancels it; other keys are ignored, so a
+/// stray key press does not lose a long dictation. The app's recording time limit,
+/// a lock and a suspend end it like any other session.
+///
 /// Key state: <see cref="OnKeyEvent"/> is called from inside the WH_KEYBOARD_LL
 /// callback, and Windows updates the asynchronous key state only after that
 /// callback returns. During an event, <see cref="PhysicalKeyCheck"/> therefore
@@ -55,13 +62,45 @@ public sealed class HotkeyMonitor
     /// <summary>The session with this id ended, for this reason.</summary>
     public event Action<long, SessionEndReason>? SessionEnded;
 
+    /// <summary>The session with this id goes on without the hotkey being held.</summary>
+    public event Action<long>? SessionHandsFree;
+
     /// <summary>A session started or the combo was poisoned: <see cref="WatchdogTick"/>
     /// must run until it returns false.</summary>
     public event Action? WatchdogNeeded;
 
     // Toggled from the UI thread, read on the keyboard-hook thread.
     private volatile bool _enabled = true;
-    public bool Enabled { get => _enabled; set => _enabled = value; }
+
+    /// <summary>False: the hotkey starts nothing. Switching it off also ends a hands-free
+    /// session, so "paused" always means the microphone is off.</summary>
+    public bool Enabled
+    {
+        get => _enabled;
+        set
+        {
+            lock (_sync)
+            {
+                _enabled = value;
+                if (!value && _handsFree) EndSessionLocked(SessionEndReason.Stopped);
+            }
+        }
+    }
+
+    /// <summary>True when a tap starts a hands-free session; false (the default) is push-to-talk only.</summary>
+    public bool HandsFreeAllowed { get => _handsFreeAllowed; set => _handsFreeAllowed = value; }
+    private volatile bool _handsFreeAllowed;
+
+    /// <summary>Letting go sooner than this is a tap; anything longer is hold-to-talk.</summary>
+    public int TapLimitMs { get => _tapLimitMs; set => _tapLimitMs = value; }
+    private volatile int _tapLimitMs = MinimumTapMs;
+
+    /// <summary>A comfortable tap, for when quick taps are otherwise not ignored at all.</summary>
+    public const int MinimumTapMs = 400;
+
+    /// <summary>Milliseconds on a steady clock. Replaceable in tests.</summary>
+    public Func<long> Clock { get; set; } = () => Environment.TickCount64;
+
     public string ActiveHotkeyText { get; private set; } = "";
 
     /// <summary>
@@ -83,6 +122,9 @@ public sealed class HotkeyMonitor
     private List<int[]> _required = new();
     private readonly HashSet<int> _down = new();
     private bool _session;
+    private long _sessionStartedAt;
+    private bool _handsFree;         // the session goes on although the hotkey was let go
+    private bool _handsFreeReleased; // ...and the watchdog has since seen the hotkey up
     private bool _poisoned;
     private long _sessionId;
     private int _watchdogMisses;
@@ -137,14 +179,17 @@ public sealed class HotkeyMonitor
 
         lock (_sync)
         {
-            // Cancel any in-progress dictation that was started under the old config.
-            EndSessionLocked(SessionEndReason.Cancelled);
+            // End any in-progress dictation that was started under the old config. A
+            // hands-free one can be minutes long and is complete so far, so it is kept.
+            EndSessionLocked(_handsFree ? SessionEndReason.Stopped : SessionEndReason.Cancelled);
             _required = required;
             _down.Clear();
             _poisoned = false;
             ActiveHotkeyText = string.Join("+", names);
         }
     }
+
+    private const int EscapeKey = 0x1B;
 
     /// <summary>The scan code Windows gives the left-Ctrl event it adds when AltGr is pressed.</summary>
     public const int AltGrControlScanCode = 0x21D;
@@ -171,9 +216,10 @@ public sealed class HotkeyMonitor
 
             if (down && !relevant)
             {
-                if (_session)
+                if (_session && (!_handsFree || vk == EscapeKey))
                 {
-                    // Any non-hotkey key (Esc, AltGr letters, Ctrl+Alt+Del, ...) cancels.
+                    // Any non-hotkey key (Esc, AltGr letters, Ctrl+Alt+Del, ...) cancels;
+                    // hands-free, only Esc does.
                     EndSessionLocked(SessionEndReason.Cancelled);
                     SetPoisonedLocked(true);
                 }
@@ -186,7 +232,7 @@ public sealed class HotkeyMonitor
                     // keys are probed; the event's own key would read stale here.
                     int forgotten = _down.RemoveWhere(k => k != vk && !PhysicalKeyCheck(k));
                     _down.Add(vk);
-                    if (forgotten > 0 && _session && !ComboDownLocked())
+                    if (forgotten > 0 && _session && !_handsFree && !ComboDownLocked())
                     {
                         // The hotkey was let go where the hook could not see it, so
                         // what was recorded since then is not a deliberate dictation.
@@ -202,8 +248,21 @@ public sealed class HotkeyMonitor
             bool comboDown = ComboDownLocked();
             if (!_session && comboDown && !_poisoned && _enabled)
                 StartSessionLocked();
+            else if (_handsFree)
+            {
+                if (comboDown) // pressed again: finish, and ignore the keys until they are up
+                {
+                    EndSessionLocked(SessionEndReason.Released);
+                    SetPoisonedLocked(true);
+                }
+            }
             else if (_session && !comboDown)
-                EndSessionLocked(SessionEndReason.Released);
+            {
+                if (!down && _handsFreeAllowed && _enabled && Clock() - _sessionStartedAt < _tapLimitMs)
+                    GoHandsFreeLocked();
+                else
+                    EndSessionLocked(SessionEndReason.Released);
+            }
 
             // Fully released: lift the poison. Probing the key being released
             // would still report it as down (its async state is updated after
@@ -254,13 +313,28 @@ public sealed class HotkeyMonitor
     /// During a session it ends the session as <see cref="SessionEndReason.KeysLost"/>
     /// once <see cref="WatchdogMissesToCancel"/> checks in a row find the hotkey no
     /// longer held: the release never reached the hook, and the microphone would
-    /// otherwise stay open. While poisoned it lifts the poison as soon as every
+    /// otherwise stay open. A hands-free session is not held, so there it does the
+    /// opposite: it ends the session if the hotkey is pressed without the hook seeing
+    /// it, so the shortcut still stops the microphone. While poisoned it lifts the poison as soon as every
     /// hotkey key is up, even if those key-ups were never delivered.
     /// </summary>
     public bool WatchdogTick()
     {
         lock (_sync)
         {
+            if (_handsFree)
+            {
+                if (!ComboPhysicallyDown())
+                {
+                    _handsFreeReleased = true;
+                    return true;
+                }
+                if (!_handsFreeReleased) return true; // still the tap that started it
+                EndSessionLocked(SessionEndReason.Released);
+                _down.RemoveWhere(k => !PhysicalKeyCheck(k));
+                SetPoisonedLocked(true);
+                return true;
+            }
             if (_session)
             {
                 if (_required.All(t => t.Any(v => PhysicalKeyCheck(v))))
@@ -288,16 +362,26 @@ public sealed class HotkeyMonitor
     private void StartSessionLocked()
     {
         _session = true;
+        _sessionStartedAt = Clock();
+        _handsFree = false;
         _sessionId++;
         _watchdogMisses = 0;
         Raise(SessionStarted, _sessionId);
         Raise(WatchdogNeeded);
     }
 
+    private void GoHandsFreeLocked()
+    {
+        _handsFree = true;
+        _handsFreeReleased = false;
+        Raise(SessionHandsFree, _sessionId);
+    }
+
     private void EndSessionLocked(SessionEndReason reason)
     {
         if (!_session) return;
         _session = false;
+        _handsFree = false;
         _watchdogMisses = 0;
         Raise(SessionEnded, _sessionId, reason);
     }
@@ -310,6 +394,14 @@ public sealed class HotkeyMonitor
     }
 
     private bool ComboDownLocked() => _required.All(t => t.Any(v => _down.Contains(v)));
+
+    /// <summary>The whole hotkey is physically held, not counting AltGr, which Windows
+    /// reports as left Ctrl + right Alt (see <see cref="IsAltGrControl"/>).</summary>
+    private bool ComboPhysicallyDown()
+    {
+        bool altGr = PhysicalKeyCheck(0xA2) && PhysicalKeyCheck(0xA5);
+        return _required.All(t => t.Any(v => !(altGr && v == 0xA2) && PhysicalKeyCheck(v)));
+    }
 
     private bool AnyRequiredPhysicallyDown() =>
         _required.Any(t => t.Any(v => PhysicalKeyCheck(v)));

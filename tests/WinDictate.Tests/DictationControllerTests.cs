@@ -838,7 +838,8 @@ public sealed class DictationControllerTests : IDisposable
         await WaitFor(() => _target.Clipboard == "my own text", "the clipboard restore");
 
         // The paste went nowhere (no text box had focus): copy it from the tray menu.
-        Assert.True(Controller.CanCopyLastDictation);
+        // It is remembered just after the clipboard is put back, so allow for that moment.
+        await WaitFor(() => Controller.CanCopyLastDictation, "the last dictation to be remembered");
         Assert.True(await Controller.CopyLastDictationAsync());
         Assert.Equal("Text A. ", _target.Clipboard);
         await WaitFor(() => OverlayShowed("notice:Copied · last dictation in clipboard — press Ctrl+V"), "the notice");
@@ -884,5 +885,56 @@ public sealed class DictationControllerTests : IDisposable
             Assert.DoesNotContain("Quartz", content, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("zebra", content, StringComparison.OrdinalIgnoreCase);
         }
+    }
+
+    // ----- Hands-free -----
+
+    [Fact]
+    public async Task HandsFree_SaysHowToStop_AndIsInsertedWhenStopped()
+    {
+        long id = await BeginAsync("A");
+        Controller.OnSessionHandsFree(id, "Ctrl+Alt");
+        await WaitFor(() => OverlayShowed("listening:Ctrl+Alt to stop"), "the words on screen");
+        Assert.False(OverlayShowed("ending:Stops in 30 seconds"));
+        End(id);
+        await WaitFor(() => _target.Delivered.Length == 1, "the insertion");
+        Assert.Equal(new[] { "paste:Text A. " }, _target.Delivered);
+    }
+
+    [Fact]
+    public async Task HandsFree_WarnsBeforeTheTimeLimit()
+    {
+        _settings.MaxRecordSeconds = 5;
+        _timings = Fast with { EndingSoonMs = 4000 };
+        long id = await BeginAsync("A");
+        Controller.OnSessionHandsFree(id, "Ctrl+Alt");
+        await WaitFor(() => OverlayShowed("ending:Stops in 4 seconds"), "the warning");
+        End(id, SessionEndReason.Stopped);
+        await WaitFor(() => _target.Delivered.Length == 1, "the insertion"); // what was said is kept
+    }
+
+    [Fact]
+    public async Task HandsFree_WhenTheMicrophoneCannotOpen_EndsTheSession()
+    {
+        var recorder = _platform.Expect("A");
+        recorder.ThrowOnStart = true;
+        var stopped = new System.Collections.Concurrent.ConcurrentQueue<long>();
+        Controller.SessionStopRequested += id => { stopped.Enqueue(id); Controller.OnSessionEnded(id, SessionEndReason.Stopped); };
+        Controller.OnSessionStarted(1);
+        Controller.OnSessionHandsFree(1, "Ctrl+Alt"); // before or after the failure: either way it must end
+        await WaitFor(() => stopped.Contains(1), "the session to be ended");
+        Assert.Empty(_target.Delivered);
+    }
+
+    [Fact]
+    public async Task HandsFree_WindowChangedMeanwhile_KeepsTheTextOnTheClipboard()
+    {
+        long id = await BeginAsync("A");
+        Controller.OnSessionHandsFree(id, "Ctrl+Alt");
+        _platform.Target = OtherWindow;
+        End(id);
+        await WaitFor(() => _overlay.Calls.Any(c => c.StartsWith("notice:Focus moved")), "the notice");
+        Assert.Empty(_target.Delivered);
+        Assert.Equal("Text A. ", _target.Clipboard);
     }
 }

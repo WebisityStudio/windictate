@@ -97,7 +97,7 @@ public class AppSmokeTests
     {
         bool dark = theme == "dark";
         IndicatorTheme.ForcedAnimations = false;
-        var settings = new AppSettings { Indicator = "glow", Hotkey = "Ctrl+Shift" };
+        var settings = new AppSettings { Indicator = "glow", Hotkey = "Ctrl+Shift", HandsFree = true };
         var window = new SettingsWindow(settings, ModelCheck.Ok) { ThemeMode = dark ? ThemeMode.Dark : ThemeMode.Light };
         try
         {
@@ -132,6 +132,7 @@ public class AppSmokeTests
             window.AdvancedToggle.IsChecked = true;
             Ui.Pump(500);
             Assert.Equal(Visibility.Visible, window.AdvancedPanel.Visibility);
+            Assert.True(window.HandsFreeBox.IsChecked == true, "the saved hands-free choice should be shown");
             Assert.True(window.ActualHeight <= SystemParameters.WorkArea.Height, "the window must fit on the screen");
             Assert.True(window.Top + window.ActualHeight <= SystemParameters.WorkArea.Bottom + 1, "the window must not hang off the bottom of the screen");
             Ui.Capture(window, $"settings-{theme}-advanced", behind, plain: true);
@@ -242,6 +243,26 @@ public class AppSmokeTests
         Assert.NotNull(searchPaths);
         Assert.Equal(System.Runtime.InteropServices.DllImportSearchPath.System32, searchPaths!.Paths);
         Ui.Note("no-network-references", $"checked: WinDictate.dll references {references.Length} assemblies and {typeNames.Length} types, none of them for networking or downloading; Win32 P/Invokes restricted to System32");
+    }
+
+    /// <summary>
+    /// Microphone capture talks to Windows directly: the devices can be listed, the default one
+    /// accepts the format WinDictate records in, and a device that is not there is a plain error.
+    /// Nothing is opened or recorded, so this also runs where there is no microphone.
+    /// </summary>
+    [Fact]
+    public void MicrophoneCapture_UsesWindowsOwnApi()
+    {
+        IReadOnlyList<string> names = WaveInDevice.Names();
+        Assert.All(names, n => Assert.False(string.IsNullOrWhiteSpace(n)));
+        if (names.Count > 0) Assert.Equal(0u, WaveInDevice.QueryFormat(MicrophoneSelector.SystemDefault, SpeechGate.SampleRate));
+
+        using var recorder = new AudioRecorder();
+        var error = Assert.Throws<InvalidOperationException>(() => recorder.Start(9999));
+        Assert.Contains("open the microphone", error.Message);
+        string[] references = typeof(App).Assembly.GetReferencedAssemblies().Select(a => a.Name ?? "").ToArray();
+        Assert.DoesNotContain(references, a => a.StartsWith("NAudio", StringComparison.Ordinal));
+        Ui.Note("microphone-api", $"checked: {names.Count} microphone(s) listed through winmm.dll; {(names.Count > 0 ? "16 kHz mono accepted by the default one" : "none present, so the format was not checked")}");
     }
 
     /// <summary>This runner can run the speech engine: the checks the app makes at start-up pass here.</summary>

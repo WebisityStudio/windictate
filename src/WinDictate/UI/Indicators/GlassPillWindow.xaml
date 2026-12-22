@@ -51,6 +51,9 @@
                     <TextBlock x:Name="TargetText" FontSize="12.5" FontWeight="Medium" Margin="10,0,0,0"
                                MaxWidth="170" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                Visibility="Collapsed"/>
+                    <!-- Hands-free only: how to stop, always visible while the microphone is on. -->
+                    <TextBlock x:Name="HintText" FontSize="12.5" FontWeight="SemiBold" Margin="10,0,0,0"
+                               VerticalAlignment="Center" Visibility="Collapsed"/>
                 </StackPanel>
 
                 <!-- Working: three dots, filled in from code. -->

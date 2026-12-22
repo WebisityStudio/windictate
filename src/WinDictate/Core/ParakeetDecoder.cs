@@ -14,7 +14,7 @@ public static class ParakeetDecoder
     private const char SentencePieceSpace = '\u2581';
 
     private static readonly Regex MultiSpace = new(@"\s+", RegexOptions.CultureInvariant);
-    private static readonly Regex SpaceBeforePunctuation = new(@"\s+([.,!?;:])", RegexOptions.CultureInvariant);
+    private static readonly Regex SpaceBeforePunctuation = new(@"\s+([,!?;:]|\.(?!\d))", RegexOptions.CultureInvariant); // but not before a decimal: "is .5%"
 
     /// <summary>Parsed SentencePiece vocabulary and the blank token index.</summary>
     public sealed record Vocabulary(string[] Tokens, int BlankIndex);

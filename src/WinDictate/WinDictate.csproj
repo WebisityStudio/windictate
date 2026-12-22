@@ -10,7 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>WinDictate</AssemblyName>
     <RootNamespace>WinDictate</RootNamespace>
-    <Version>0.3.2</Version>
+    <Version>0.3.3</Version>
     <Product>WinDictate Restricted Pilot</Product>
     <Description>Local push-to-talk dictation for Windows (restricted pilot build: local Parakeet TDT speech recognition only)</Description>
     <Authors>Konrad Major</Authors>
@@ -23,9 +23,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Microphone capture (waveIn) only: the NAudio meta-package would also bring
-         ASIO, MIDI, WASAPI and WinForms parts this app does not use. -->
-    <PackageReference Include="NAudio.WinMM" />
+    <!-- The only package referenced. Microphone, clipboard, keyboard and windows all use
+         what is built into Windows and .NET (see WaveInDevice for the microphone). -->
     <PackageReference Include="Microsoft.ML.OnnxRuntime" />
   </ItemGroup>
 

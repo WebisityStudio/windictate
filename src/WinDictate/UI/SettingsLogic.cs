@@ -18,6 +18,10 @@ internal static class SettingsLogic
         return keys.Length > 0 ? keys : new[] { "Ctrl", "Alt" };
     }
 
+    /// <summary>The line in the tray menu that says how to dictate.</summary>
+    public static string TrayHint(string hotkey, bool handsFree) =>
+        handsFree ? $"Hold {hotkey}, or tap to start and stop · Esc cancels" : $"Hold {hotkey} to dictate · Esc cancels";
+
     /// <summary>
     /// The one-line summary at the top. In this build nothing ever leaves the PC,
     /// so the only thing that can be wrong is the speech model.
@@ -30,6 +34,13 @@ internal static class SettingsLogic
         ModelCheck.Missing => new SettingsStatus(false, "Speech model missing: reinstall WinDictate"),
         _ => new SettingsStatus(false, "Speech model failed its check: reinstall WinDictate")
     };
+
+    /// <summary>
+    /// What the tray says for a status. "Ready" is only true when the shortcut works and
+    /// dictation is switched on; the model finishing its load must not hide either problem.
+    /// </summary>
+    public static string TrayStatus(string status, bool shortcutWorks, bool enabled) =>
+        status != "Ready" ? status : !shortcutWorks ? "Shortcut unavailable" : enabled ? status : "Paused";
 
     /// <summary>How full the microphone test bar is (0 to 1) for a peak level (0 to 1); follows loudness as the ear hears it.</summary>
     public static double MeterLevel(float peak)

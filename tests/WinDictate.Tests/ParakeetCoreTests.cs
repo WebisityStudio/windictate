@@ -106,6 +106,35 @@ public sealed class ParakeetCoreTests
     public void Tidy_RemovesUnambiguousFillersAndStutters_WithoutAlteringRealWords(string raw, string expected) =>
         Assert.Equal(expected, TranscriptText.Tidy(raw));
 
+    [Theory]
+    [InlineData("The ERM framework applies.")]
+    [InlineData("Send it to the ER department.")]
+    [InlineData("We should err on the side of caution.")]
+    [InlineData("The deposit is approx. five thousand pounds.")]
+    [InlineData("Use a secured loan, e.g. the property loan.")]
+    [InlineData("Costs were up vs. last year.")]
+    [InlineData("He had had a loan before.")]
+    [InlineData("I agree that that account is closed.")]
+    [InlineData("I told IT it was down.")]
+    [InlineData("The margin is .5% over base.")]
+    [InlineData("iPhone sales rose.")]
+    public void Tidy_LeavesRealContentExactlyAsRecognised(string text) =>
+        Assert.Equal(text, TranscriptText.Tidy(text));
+
+    [Theory]
+    [InlineData("That is done. Um, we should move on.", "That is done. We should move on.")]
+    [InlineData("That is done. Um.", "That is done.")]
+    [InlineData("Er, I I think the the ERM team, erm, agreed.", "I think the ERM team, agreed.")]
+    public void Tidy_StillRemovesHesitation_AroundSentencesAndAbbreviations(string raw, string expected) =>
+        Assert.Equal(expected, TranscriptText.Tidy(raw));
+
+    [Fact]
+    public void Detokenizer_KeepsTheSpaceBeforeADecimal()
+    {
+        var vocab = ParakeetDecoder.LoadVocab(new[] { "\u2581is 0", "\u2581 1", ". 2", "5 3", "% 4", "<blk> 5" });
+        Assert.Equal("is .5%.", ParakeetDecoder.DecodeTokens(new[] { 0, 1, 2, 3, 4, 1, 2 }, vocab));
+    }
+
     [Fact]
     public void CustomWords_FixesCasingAndExplicitReplacements_OnWholeWordsOnly()
     {
