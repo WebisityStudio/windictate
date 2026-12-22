@@ -137,6 +137,11 @@ public class AppSmokeTests
             Assert.True(window.Top + window.ActualHeight <= SystemParameters.WorkArea.Bottom + 1, "the window must not hang off the bottom of the screen");
             Ui.Capture(window, $"settings-{theme}-advanced", behind, plain: true);
 
+            // Rows scrolled off the top must disappear at a line below the title, not right against it.
+            double titleBottom = window.TitleRow.TranslatePoint(new System.Windows.Point(0, window.TitleRow.ActualHeight), window).Y;
+            double listTop = window.Scroller.TranslatePoint(new System.Windows.Point(0, 0), window).Y;
+            Assert.True(listTop - titleBottom >= 8, $"the list starts {listTop - titleBottom:F0} units below the title; scrolled rows would touch it");
+
             // The Preview button plays a pretend dictation; it must not throw or steal the window.
             window.IndicatorPillRadio.IsChecked = true;
             window.IndicatorPreviewButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
