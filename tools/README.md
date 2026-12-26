@@ -30,7 +30,9 @@ The verified export's `pilot/model.json` determines the exact filenames, sizes a
 
 The review matches the local report name and commit and reads the assertion from committed test code. A successful exit means that the recorded keyword, network and scan checks passed. Read `speech.verbatim` separately. Both the older “correctly” wording and the newer keyword wording trigger a fresh comparison of the transcript with the pinned phrase. A microphone format check, a generated audio file and a live recording answer different questions. Zero devices leaves live capture untested.
 
-Current workflows require a reported Defender detection for the specific control file. Older workflows may report detection by a control scan with exit code 2. A write error or a missing control file alone is inconclusive. Both package scans must report zero, and a companion `MALWARE-SCAN.txt` must agree when present. Check `defender.report_cross_checked` for its presence. The local reports are separate from the signed archive. A certificate table alone cannot establish signer trust.
+The workflow requires a detection for the exact control file. It checks Defender history or a scan that returns code 2 and identifies the EICAR test file at the expected path. Some runners omit the history entry. The exit code alone is insufficient for current builds. A write error or a missing control file alone is inconclusive. Run `./tests/DefenderControl.Tests.ps1` in PowerShell to check the parser with simulated reports. This does not run Defender.
+
+Both package scans must report zero, and a companion `MALWARE-SCAN.txt` must agree when present. Check `defender.report_cross_checked` for its presence. The local reports are separate from the signed archive. A certificate table alone cannot establish signer trust.
 
 For this pilot, verify the archive's provenance independently against the expected workflow and source. This command reads GitHub. Use the actual requested ref when changing branches.
 
