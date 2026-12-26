@@ -1,0 +1,36 @@
+system-check: checked: AVX/AVX2/FMA present; Visual C++ runtime libraries found: vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll
+paste-into-another-program: NOT CHECKED: could not confirm keyboard focus in the owned test window
+no-network-references: checked: WinDictate.dll references 29 assemblies and 381 types, none of them for networking or downloading; Win32 P/Invokes restricted to System32
+typing-and-pasting: NOT CHECKED: could not confirm keyboard focus in the owned test window
+settings-light: everyday page: 520 x 633 units
+settings-light: microphone test after 0.9 s: button "Stop", line "Say something: the bar should move"
+settings-dark: everyday page: 520 x 633 units
+settings-dark: microphone test after 0.9 s: button "Stop", line "Say something: the bar should move"
+copy-during-paste: NOT CHECKED: could not confirm keyboard focus in the owned test window
+paste-to-nowhere: NOT CHECKED: could not confirm keyboard focus in the owned test window
+picture-survives: NOT CHECKED: could not confirm keyboard focus in the owned test window
+clipboard-protection: NOT CHECKED: could not confirm keyboard focus in the owned test window
+microphone-api: checked: 1 microphone(s) listed through winmm.dll; 16 kHz mono accepted by the default one
+insert-only-where-started: NOT CHECKED: could not confirm keyboard focus in the owned test window
+target-name: the pill named the test host as "testhost"
+packaged-model: checked: all 4 files for parakeet-tdt-0.6b-v2 in the package pass size and SHA-256 checks. The encoder denied a concurrent writer until disposal (6902 ms)
+offline-transcription: checked: the packaged ONNX engine and Parakeet TDT 0.6B v2 (INT8 ONNX) transcribed 4.7 s of synthesised speech and matched all keywords in 1.5 s (model check and load 8.7 s, 12 logical processors). Transcript: "Please send a quarterly report to the finance team by Friday."
+offline-verbatim: different from the pilot sentence
+system-check: checked: AVX/AVX2/FMA present; Visual C++ runtime libraries found: vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll
+paste-into-another-program: checked: the owned editor in another process received the exact text and the previous clipboard text returned (1213 ms)
+no-network-references: checked: WinDictate.dll references 29 assemblies and 381 types, none of them for networking or downloading; Win32 P/Invokes restricted to System32
+typing-and-pasting: checked: typed and pasted text both arrived in the focused text box
+settings-light: everyday page: 520 x 633 units
+settings-light: microphone test after 0.9 s: button "Stop", line "Say something: the bar should move"
+settings-dark: everyday page: 520 x 633 units
+settings-dark: microphone test after 0.9 s: button "Stop", line "Say something: the bar should move"
+copy-during-paste: checked: something copied while the dictation waited on the clipboard was left alone, and the dictation was reported as not pasted
+paste-to-nowhere: checked: with no text field under the cursor nothing read the clipboard, so the dictation stayed there for the user instead of the clipboard being swapped back
+clipboard-privacy: checked: immediate and delayed writes carried all three privacy markers with their expected values
+picture-survives: checked: with a picture on the clipboard the dictation was typed and the picture was still there afterwards
+microphone-api: checked: 1 microphone(s) listed through winmm.dll; 16 kHz mono accepted by the default one
+insert-only-where-started: checked: text went in where it was dictated, and went to the clipboard, not the other window, after focus moved
+target-name: the pill named the test host as "testhost"
+packaged-model: checked: all 4 files for parakeet-tdt-0.6b-v2 in the package pass size and SHA-256 checks. The encoder denied a concurrent writer until disposal (7342 ms)
+offline-transcription: checked: the packaged ONNX engine and Parakeet TDT 0.6B v2 (INT8 ONNX) transcribed 4.7 s of synthesised speech and matched all keywords in 1.2 s (model check and load 8.0 s, 12 logical processors). Transcript: "Please send a quarterly report to the finance team by Friday."
+offline-verbatim: different from the pilot sentence

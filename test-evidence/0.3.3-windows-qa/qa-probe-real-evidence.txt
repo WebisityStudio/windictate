@@ -1,0 +1,28 @@
+=== A. REAL WIN32 DIAGNOSIS OF TextWaitingOnTheClipboard FAILURE ===
+After SetClipboardTextAsync: ok=True, seq 221 -> 233
+After KeepForRecoveryAsync: Outcome=CopiedOnly, _recoverySequence=238, CurrentClipboardSequence=241, MatchImmediately=False
+After 50ms: CurrentClipboardSequence=241, Match=False
+After 450ms: CurrentClipboardSequence=241, Match=False
+ClearExpiredRecoveryAsync() (after 450ms > 200ms): cleared=False, ClipboardNow='Waiting recovery text. '
+ChangeClipboardAsync direct: expected=241, returned=246, rightAfter=249, after100ms=249
+ChangeClipboardAsync(null): expected=249, returned=250, rightAfter=250
+
+=== B. REAL WIN32 RICH TEXT & NEW FORMATTED COPY WITH SAME WORDS ===
+RTF clipboard snapshot: Readable=True, OnlyText=False, CanRestore=False, Text='Hello formatted world'
+New formatted copy with same words: seqPlain=273, seqFormatted=284, offerNull=True, stillNonPlain=True, text='Same words'
+
+=== C. REAL WIN32 LIVE MICROPHONE CAPTURE (AudioRecorder / winmm.dll) ===
+Available waveIn devices: 2
+  [0] Microphone (AIRHUG 21)
+  [1] Microphone (Steam Streaming Mic
+Live capture (SystemDefault): CaptureStarted=True (in 276 ms), Lost=False, Buffers=52, Duration=1.54s, WavBytes=49262, MaxPeak=0.28110, LevelsCount=52, SpeechGate.HasVoice=False
+ParakeetAudio.ParsePcm16MonoWav succeeded: 24609 float samples (1.54s)
+
+=== D. REAL WIN32 BUSY CLIPBOARD + BUG-01 REPRODUCTION (REAL ClipboardOffer & WM_RENDERALLFORMATS) ===
+Busy-clipboard real Win32 test: LockAcquired=True, Outcome=Lost, Reason=ClipboardChanged, OnClipboard=False
+After ClearExpired (False) & ClearNow (False): Actual Windows Clipboard = ''
+
+=== E. REAL WIN32 RESTORE-AFTER-PASTE SEQUENCE CHECK (ClipboardOffer.ReplaceWithAsync) ===
+Offer opened: offer!=null=True, seq after Open=325
+ReplaceWithAsync: result=Replaced, WrittenSequence=330, CurrentSeq=333, Match=False
+After offer.Dispose() + 100ms: CurrentSeq=333, StillMatchesWritten=False

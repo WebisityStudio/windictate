@@ -1,0 +1,51 @@
+=== 1. EXTENDED PACKAGED SPEECH RECOGNITION ===
+Model loaded in 8.13s (threads=2)
+[pilot-speech] (4.7s audio -> 1.12s)
+  Expected: Please send the quarterly report to the finance team by Friday.
+  Actual  : Please send a quarterly report to the finance team by Friday.
+  Verbatim: False
+[uat-t1] (8.9s audio -> 1.80s)
+  Expected: Please call Test User at Example Company Ltd about the invoice for one thousand five hundred pounds due on the twelfth of March.
+  Actual  : Please call test user at example company LTD about the invoice for £1,500 due on 12 March.
+  Verbatim: False
+[vocab-test] (4.9s audio -> 0.92s)
+  Expected: Please review the GDPR compliance checklist for WinDictate.
+  Actual  : Please review the GDPR compliance checklist for WinDictate.
+  Verbatim: True
+[filler-test] (4.8s audio -> 0.99s)
+  Expected: We should send the invoice today.
+  Actual  : We should, send the invoice today.
+  Verbatim: False
+
+=== 2. AUDIO DEVICE ENUMERATION (READ-ONLY) ===
+waveIn devices count: 2
+  [0] Microphone (AIRHUG 21)
+  [1] Microphone (Steam Streaming Mic
+
+=== 3. REPRO: MicrophoneSelector.MatchesSelection vs Resolve WITH DUPLICATE NAMES ===
+Resolve(name, 0, dupDevices) = 0
+MatchesSelection(name, 0, dupDevices) = False  <-- BUG if False when Resolve succeeded!
+
+=== 4. REPRO: TextInserter ClipboardNotRestored RE-WRITES OLD TRANSCRIPT ON NEXT DICTATION ===
+Dictation 1: Outcome=Inserted, OnClipboard=True, ClipboardNotRestored=True, ClipboardNow='Secret dictation one. '
+Dictation 2: Outcome=Inserted, OnClipboard=False, ClipboardNow='Secret dictation one. '  <-- BUG: expected 'User original note', got old transcript!
+
+=== 5. REPRO: TextInserter OfferForPasteAsync RECEIVES OLD TRANSCRIPT AS previous ON RETRY ===
+Attempt 1 (KeysHeld + restore fail): Outcome=KeysHeld, OnClipboard=True, ClipboardNow='Interrupted transcript. '
+Attempt 2 (Offer withdrew): previousArgPassed='Interrupted transcript. ', Outcome=Inserted, Typed=True, ClipboardNow='Interrupted transcript. ', ClearedOnExit=False
+  <-- BUG: OfferForPasteAsync received 'Interrupted transcript. ' instead of 'User original note', AND ClearRecoveryNowAsync returned False, leaving transcript orphaned!
+
+=== 6. REPRO: TextInserter BUSY CLIPBOARD ON TargetChanged + KeepAsync FAIL + WM_RENDERALLFORMATS ===
+Result: Outcome=Lost, Reason=ClipboardChanged, OnClipboard=False
+Actual clipboard after offer.Dispose(): 'Sensitive recovery phrase. '
+ClearRecoveryNowAsync() returned: False, Clipboard still: 'Sensitive recovery phrase. '
+  <-- BUG: Transcript rendered to clipboard by WM_RENDERALLFORMATS, NEVER tracked, NEVER cleared on expiry or exit!
+
+=== 7. REPRO: TypeAsync PARTIAL TYPING + CONCURRENT CLIPBOARD CHANGE -> MISLEADING 'not pasted' ===
+TypeMode Partial + concurrent copy: Outcome=Lost, Reason=ClipboardChanged
+  <-- BUG: DictationController maps Lost+ClipboardChanged to 'Not pasted. Use Copy last dictation', hiding that text WAS partly typed!
+
+=== 8. REPRO: HANDS-FREE SHORT DICTATION & QUICK ESC SILENTLY DROPPED WHEN HeldMs < MinHoldMs ===
+Hands-free (MinHoldMs=1500, spoke ~600ms): TranscribeCalls=0, Flashes=[]
+  <-- BUG: TranscribeCalls=0! Valid hands-free dictation silently dropped because HeldMs < MinHoldMs!
+Hands-free Esc cancel at ~200ms (default MinHoldMs=500): Flashes=[] (expected 'Cancelled'!)
