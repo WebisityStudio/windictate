@@ -217,10 +217,10 @@ internal sealed class ClipboardOffer : IPasteOffer
             }
             else _opened.TrySetResult(true);
 
-            while (Win32.GetMessageW(out var message, IntPtr.Zero, 0, 0) > 0)
+            while (NativeMethods.GetMessageW(out var message, IntPtr.Zero, 0, 0) > 0)
             {
-                Win32.TranslateMessage(ref message);
-                Win32.DispatchMessageW(ref message);
+                NativeMethods.TranslateMessage(ref message);
+                NativeMethods.DispatchMessageW(ref message);
             }
         }
         catch (Exception ex)
@@ -444,7 +444,7 @@ internal sealed class ClipboardOffer : IPasteOffer
                     {
                         cbSize = (uint)Marshal.SizeOf<WNDCLASSEXW>(),
                         lpfnWndProc = Marshal.GetFunctionPointerForDelegate(Procedure),
-                        hInstance = GetModuleHandleW(null),
+                        hInstance = NativeMethods.GetModuleHandleW(null),
                         lpszClassName = "WinDictatePasteOffer"
                     };
                     _class = RegisterClassExW(ref wc);
@@ -453,7 +453,7 @@ internal sealed class ClipboardOffer : IPasteOffer
             }
             // The window procedure looks the offer up by window handle, which only exists
             // once CreateWindowEx returns: early messages go to DefWindowProc.
-            IntPtr window = CreateWindowExW(0, "WinDictatePasteOffer", null, 0, 0, 0, 0, 0, HWND_MESSAGE, IntPtr.Zero, GetModuleHandleW(null), IntPtr.Zero);
+            IntPtr window = CreateWindowExW(0, "WinDictatePasteOffer", null, 0, 0, 0, 0, 0, HWND_MESSAGE, IntPtr.Zero, NativeMethods.GetModuleHandleW(null), IntPtr.Zero);
             if (window != IntPtr.Zero)
                 lock (Sync) Offers[window] = offer;
             return window;
@@ -517,18 +517,6 @@ internal sealed class ClipboardOffer : IPasteOffer
             public IntPtr hIconSm;
         }
 
-        [StructLayout(LayoutKind.Sequential)]
-        public struct MSG
-        {
-            public IntPtr hwnd;
-            public uint message;
-            public IntPtr wParam;
-            public IntPtr lParam;
-            public uint time;
-            public int ptX;
-            public int ptY;
-        }
-
         [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern ushort RegisterClassExW(ref WNDCLASSEXW wc);
 
@@ -542,16 +530,6 @@ internal sealed class ClipboardOffer : IPasteOffer
 
         [DllImport("user32.dll")]
         public static extern IntPtr DefWindowProcW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
-
-        [DllImport("user32.dll")]
-        public static extern int GetMessageW(out MSG message, IntPtr window, uint min, uint max);
-
-        [DllImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool TranslateMessage(ref MSG message);
-
-        [DllImport("user32.dll")]
-        public static extern IntPtr DispatchMessageW(ref MSG message);
 
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -600,8 +578,5 @@ internal sealed class ClipboardOffer : IPasteOffer
 
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern IntPtr GlobalFree(IntPtr memory);
-
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-        private static extern IntPtr GetModuleHandleW(string? moduleName);
     }
 }

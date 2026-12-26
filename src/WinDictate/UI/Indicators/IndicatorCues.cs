@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 namespace WinDictate.UI.Indicators;
 
 /// <summary>What an indicator should do in response to something the dictation controller reports.</summary>
@@ -27,23 +25,16 @@ internal readonly record struct IndicatorCue(CueAction Action, string Text = "",
 internal static class IndicatorCues
 {
     private const int MaxNoticeLength = 40;
-    private static readonly Regex Percent = new(@"(\d{1,3})\s*%", RegexOptions.CultureInvariant);
 
-    /// <summary>For a progress status ("Transcribing…", "Downloading … 42%", "Opening microphone…").</summary>
+    /// <summary>For a progress status such as "Transcribing…" or "Opening microphone…".</summary>
     public static IndicatorCue ForStatus(string? status)
     {
         string text = (status ?? "").Trim();
         if (Begins(text, "Opening microphone"))
             return Notice("Opening microphone", NoticeKind.Busy);
-        if (Begins(text, "Downloading"))
-        {
-            Match percent = Percent.Match(text);
-            return Notice(percent.Success ? $"Getting ready {percent.Groups[1].Value}%" : "Getting ready", NoticeKind.Busy);
-        }
         if (Begins(text, "Loading"))
             return Notice("Getting ready", NoticeKind.Busy);
 
-        // Transcribing, cleaning up, inserting: all the same to the person waiting.
         return new IndicatorCue(CueAction.Working);
     }
 

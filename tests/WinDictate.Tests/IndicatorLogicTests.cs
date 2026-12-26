@@ -189,8 +189,6 @@ public class IndicatorCuesTests
     [Theory]
     [InlineData("Opening microphone…", "Opening microphone")]
     [InlineData("Loading speech model…", "Getting ready")]
-    [InlineData("Downloading small.en model…", "Getting ready")]
-    [InlineData("Downloading small.en model… 42%", "Getting ready 42%")]
     public void Waits_GetAShortLine(string status, string expected)
     {
         IndicatorCue cue = IndicatorCues.ForStatus(status);

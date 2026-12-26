@@ -52,6 +52,18 @@ public sealed class SettingsLogicTests
     }
 
     [Fact]
+    public void MicrophoneBarAndListeningBars_AgreeAfterSettling()
+    {
+        var waveform = new WaveformShaper();
+        foreach (float peak in new[] { 0.03162278f, 0.9f, float.NaN, float.PositiveInfinity, -1f })
+        {
+            for (int frame = 0; frame < 60; frame++) waveform.Advance(peak, 0.1);
+            Assert.Equal(SettingsLogic.MeterLevel(peak), waveform.Level, 6);
+        }
+        Assert.Equal(0.5, SettingsLogic.MeterLevel(0.03162278f), 6); // -30 dB, halfway up the scale
+    }
+
+    [Fact]
     public void PilotNotice_IsWordForWordTheApprovedText()
     {
         Assert.Equal(

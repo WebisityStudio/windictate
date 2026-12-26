@@ -356,6 +356,32 @@ class ReleaseKitTests(unittest.TestCase):
         (runtime / "WinDictate.stale.txt").touch()
         self.assertIn("no known component", self.invoke(*args, probe=True))
 
+    def test_sbom_excludes_test_dependencies_and_preserves_their_licence_and_purpose(self):
+        self.empty_locks(self.work)
+        runtime = self.work / "runtime"
+        runtime.mkdir()
+        (runtime / "WinDictate.deps.json").write_text(json.dumps({
+            "targets": {"test/win-x64": {}}, "libraries": {},
+        }))
+        locked = {"dependencies": {"net10.0": {"TestFixture": {"type": "Direct", "resolved": "1.0.0"}}}}
+        for project in ("WinDictate.Tests", "WinDictate.UiSmoke"):
+            (self.work / "tests" / project / "packages.lock.json").write_text(json.dumps(locked))
+        spec = self.work / "packages/testfixture/1.0.0/testfixture.nuspec"
+        spec.parent.mkdir(parents=True)
+        spec.write_text('<package><metadata><license type="expression">MIT OR BSD-2-Clause</license>'
+                        '<description>Generic package</description></metadata></package>')
+        self.invoke(self.work, "sbom", "passed", probe=True, code=0)
+        components = json.loads((self.work / "bom.json").read_bytes())["components"]
+        component, = (c for c in components if c["name"] == "TestFixture")
+        self.assertEqual(component["scope"], "excluded")
+        self.assertEqual(component["licenses"], [{"expression": "MIT OR BSD-2-Clause"}])
+        purpose = "Unit and Windows smoke tests; never shipped"
+        self.assertEqual(component["description"], purpose)
+        with (self.work / "bom.csv").open(encoding="utf-8", newline="") as f:
+            row, = (r for r in csv.DictReader(f) if r["Name"] == "TestFixture")
+        self.assertEqual((row["Runtime or build-only"], row["Purpose"], row["Licence"]),
+                         ("Build-only (tests)", purpose, "MIT OR BSD-2-Clause"))
+
     def test_same_version_cannot_race_or_overwrite_a_frozen_package(self):
         args = (self.work, "collision", "passed")
         self.assertIn("concurrent build", self.invoke(*args, probe=True))

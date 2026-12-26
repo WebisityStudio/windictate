@@ -143,13 +143,8 @@ public static class Sbom
         };
         foreach (var (id, version) in TestPackages(ctx.Root))
         {
-            Component p = Package(id, version, null, packagesRoot, scope: "Build-only (tests)");
-            components[$"test:{id}@{version}"] = new Component
-            {
-                Name = p.Name, Version = p.Version, Supplier = p.Supplier, SourceUrl = p.SourceUrl, Licence = p.Licence, Purl = p.Purl,
-                Purpose = "Unit and Windows smoke tests; never shipped", Shipped = false, Scope = "Build-only (tests)",
-                PackageSha512 = p.PackageSha512, IsLicenceExpression = p.IsLicenceExpression
-            };
+            components[$"test:{id}@{version}"] = Package(id, version, null, packagesRoot,
+                scope: "Build-only (tests)", purpose: "Unit and Windows smoke tests; never shipped");
         }
 
         return components.Values
@@ -172,7 +167,8 @@ public static class Sbom
         };
     }
 
-    private static Component Package(string id, string version, JsonElement? library, string packagesRoot, string scope = "Runtime")
+    private static Component Package(string id, string version, JsonElement? library, string packagesRoot,
+        string scope = "Runtime", string? purpose = null)
     {
         string folder = Path.Combine(packagesRoot, id.ToLowerInvariant(), version.ToLowerInvariant());
         string nuspecPath = Path.Combine(folder, id.ToLowerInvariant() + ".nuspec");
@@ -207,7 +203,7 @@ public static class Sbom
         {
             Name = id, Version = version, Supplier = supplier, SourceUrl = url, Licence = licence,
             IsLicenceExpression = string.Equals(licenceElement?.Attribute("type")?.Value.Trim(), "expression", StringComparison.OrdinalIgnoreCase),
-            Purpose = PurposeOf(id, description), Purl = $"pkg:nuget/{id}@{version}", PackageSha512 = sha512,
+            Purpose = purpose ?? PurposeOf(id, description), Purl = $"pkg:nuget/{id}@{version}", PackageSha512 = sha512,
             Shipped = scope == "Runtime", Scope = scope
         };
     }

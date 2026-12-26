@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using WinDictate.Core;
@@ -41,6 +42,16 @@ public sealed class PilotGuardTests
 
     private static Regex Words(params string[] words) =>
         new(string.Join("|", words.Select(Regex.Escape)), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    [Fact]
+    public void WindowMessage_HasNativeOffsetsForTheMessagePump()
+    {
+        bool x64 = IntPtr.Size == 8;
+        Assert.Equal(x64 ? 16 : 8, Marshal.OffsetOf<NativeMethods.MSG>(nameof(NativeMethods.MSG.wParam)).ToInt32());
+        Assert.Equal(x64 ? 24 : 12, Marshal.OffsetOf<NativeMethods.MSG>(nameof(NativeMethods.MSG.lParam)).ToInt32());
+        Assert.Equal(x64 ? 36 : 20, Marshal.OffsetOf<NativeMethods.MSG>(nameof(NativeMethods.MSG.pt)).ToInt32());
+        if (x64) Assert.Equal(48, Marshal.SizeOf<NativeMethods.MSG>());
+    }
 
     [Fact]
     public void SourceIsFound() =>

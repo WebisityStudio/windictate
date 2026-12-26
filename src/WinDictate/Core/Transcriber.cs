@@ -122,8 +122,7 @@ public sealed class Transcriber : ISpeechToText
         }
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private InferenceSession LoadVerifiedSessionFromMemory(string fileName, int intraOpThreads)
+    private byte[] ReadVerifiedBytes(string fileName)
     {
         PilotModelFile record = PilotModel.GetFileRecord(fileName);
         var (check, bytes) = PilotModel.ReadAndVerifyFile(
@@ -133,6 +132,13 @@ public sealed class Transcriber : ISpeechToText
             Logger.Error($"Speech model check failed: {check} ({record.FileName})");
             throw new ModelUnavailableException(check, record.FileName);
         }
+        return bytes;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private InferenceSession LoadVerifiedSessionFromMemory(string fileName, int intraOpThreads)
+    {
+        byte[] bytes = ReadVerifiedBytes(fileName);
         DisableOnnxTelemetry();
         using var options = CreateSessionOptions(intraOpThreads);
         return new InferenceSession(bytes, options);
@@ -141,15 +147,7 @@ public sealed class Transcriber : ISpeechToText
     [MethodImpl(MethodImplOptions.NoInlining)]
     private ParakeetDecoder.Vocabulary LoadVerifiedVocabFromMemory()
     {
-        PilotModelFile record = PilotModel.GetFileRecord(PilotModel.VocabFileName);
-        var (check, bytes) = PilotModel.ReadAndVerifyFile(
-            Path.Combine(_modelsDir, record.FileName), record.SizeBytes, record.Sha256);
-        if (check != ModelCheck.Ok || bytes == null)
-        {
-            Logger.Error($"Speech model check failed: {check} ({record.FileName})");
-            throw new ModelUnavailableException(check, record.FileName);
-        }
-        string text = Encoding.UTF8.GetString(bytes);
+        string text = Encoding.UTF8.GetString(ReadVerifiedBytes(PilotModel.VocabFileName));
         return ParakeetDecoder.LoadVocab(ReadLines(text));
     }
 

@@ -77,13 +77,7 @@ internal static class SettingsLogic
     };
 
     /// <summary>How full the microphone test bar is (0 to 1) for a peak level (0 to 1); follows loudness as the ear hears it.</summary>
-    public static double MeterLevel(float peak)
-    {
-        const double quietDb = -52, loudDb = -8;
-        if (float.IsNaN(peak) || peak <= 0) return 0;
-        double db = 20 * Math.Log10(Math.Min(1f, peak));
-        return Math.Clamp((db - quietDb) / (loudDb - quietDb), 0, 1);
-    }
+    public static double MeterLevel(float peak) => Indicators.WaveformShaper.LevelForPeak(peak);
 
     /// <summary>A sound this loud during the microphone test counts as "it hears you".</summary>
     public const float HeardPeak = 0.02f;

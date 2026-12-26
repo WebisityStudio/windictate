@@ -41,7 +41,7 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);
 
-    // ----- Message loop (keyboard hook thread) -----
+    // ----- Message loops for the keyboard hook and the clipboard owner -----
 
     public const uint WM_APP = 0x8000;
     public const uint PM_NOREMOVE = 0x0000;

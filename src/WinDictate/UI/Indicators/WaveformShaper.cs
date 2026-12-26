@@ -42,16 +42,16 @@ internal sealed class WaveformShaper
         Array.Fill(_heights, Floor);
     }
 
+    internal static double LevelForPeak(double peak) =>
+        peak > 0 ? Math.Clamp((20 * Math.Log10(peak) - QuietDb) / (LoudDb - QuietDb), 0, 1) : 0;
+
     /// <summary>Advance by <paramref name="dtSeconds"/> towards the latest microphone peak (0..1).</summary>
     public void Advance(double peak, double dtSeconds)
     {
-        if (double.IsNaN(peak) || peak < 0) peak = 0;
         double dt = Math.Clamp(dtSeconds, 0, 0.1);
         _time += dt;
 
-        double target = peak <= 0
-            ? 0
-            : Math.Clamp((20 * Math.Log10(peak) - QuietDb) / (LoudDb - QuietDb), 0, 1);
+        double target = LevelForPeak(peak);
         double rate = target > Level ? AttackPerSecond : ReleasePerSecond;
         Level += (target - Level) * (1 - Math.Exp(-rate * dt));
 

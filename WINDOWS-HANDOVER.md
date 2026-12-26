@@ -2,7 +2,9 @@
 
 **Release remains on hold pending a fresh Windows run.** [QA issue 1](https://github.com/WebisityStudio/windictate/issues/1) and its [evidence](https://github.com/WebisityStudio/windictate/tree/88399c0cb176cb0d7e71467a8f381bf2b8b8ac9f/test-evidence/0.3.3-windows-qa) cover `f932752`. That Windows run passed 386 portable tests, 32 of 33 desktop cases and 38 of 49 tooling tests. It exposed a stale clipboard sequence after close and a lost original copy while another program held the clipboard. The synthetic phrase passed four keywords but changed “the” to “a”. The microphone captured buffers without a confirmed human phrase.
 
-Use the full new revision supplied separately. The old run and the general edition on `main` provide no release evidence for this revision. Read [AGENTS.md](AGENTS.md) and the [workflow checks](.agents/skills/workflow/SKILL.md). Use a fresh test profile. Keep source, GitHub, existing installations and security settings unchanged.
+[Windows run 51930182453](https://github.com/WebisityStudio/windictate/actions/runs/51930182453) on `07b3345` passed 447 unit, 54 Python and 42 desktop tests, including the clipboard regressions and both Settings themes. Both installation rounds, upgrade and exit from the first-run notice passed. No microphone was connected. The synthetic transcript still changed “the” to “a”. Defender identified the control file in its output, but the workflow found no matching history entry and skipped both package scans. The ZIP had verified GitHub provenance. The executable was unsigned.
+
+Use the full new revision supplied separately. This revision also changes control detection, clipboard message handling, model verification, indicators and release metadata. Require fresh evidence for the new ZIP. Read [AGENTS.md](AGENTS.md) and the [workflow checks](.agents/skills/workflow/SKILL.md). Use a fresh test profile. Keep source, GitHub, existing installations and security settings unchanged.
 
 ## 1. Establish the source and build
 
@@ -30,11 +32,14 @@ dotnet build tests/WinDictate.UiSmoke -c Release --no-restore
 Assert-ToolSuccess 'Desktop build'
 dotnet build pilot/tools/ReleaseKit -c Release --no-restore
 Assert-ToolSuccess 'ReleaseKit build'
+& .\tests\DefenderControl.Tests.ps1
 python -B -m unittest discover -s tools/tests
 Assert-ToolSuccess 'Python checks'
 ```
 
-Record actual counts, skips and the first failing assertion. The local baseline is 447 portable and 54 Python tests. Require all 13 preflight cases, including on a standard Windows account. If Windows denies symlink creation with error 1314, the test simulates link metadata for that case. Leave Developer Mode unchanged. Continue independent checks if possible. Stop on a source mismatch or failed prerequisite.
+Record actual counts, skips and the first failing assertion. Expect 447 portable and 55 Python tests. Two download-only cases were replaced by microphone and message layout checks. The new Python test checks test-only packages in the software inventory. Require all 13 preflight cases, including on a standard Windows account. If Windows denies symlink creation with error 1314, the test simulates link metadata for that case. Leave Developer Mode unchanged. Continue independent checks if possible. Stop on a source mismatch or failed prerequisite.
+
+The PowerShell test uses simulated reports. For a hosted build inspect both `MALWARE-SCAN.txt` and `CI-VERIFICATION.md` from the matching run. Require confirmation of the specific control detection and zero exit codes for both the ZIP and unpacked folder. A successful workflow alone is insufficient. Scan with approved endpoint protection before running on a real PC.
 
 ## 2. Build and verify the local package
 
