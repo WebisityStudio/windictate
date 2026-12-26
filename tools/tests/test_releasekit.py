@@ -97,6 +97,11 @@ class ReleaseKitTests(unittest.TestCase):
         shutil.copytree(ROOT / KIT, cls.root / KIT, ignore=shutil.ignore_patterns("bin", "obj"))
         for name in ("model.json", "sanitise-allowed-hosts.txt"):
             shutil.copy(ROOT / "pilot" / name, cls.root / "pilot")
+        # Both projects live outside Git. Supply the root that the SDK would
+        # otherwise discover from the checkout for deterministic CI paths.
+        (cls.root / "Directory.Build.targets").write_text(
+            '<Project><ItemGroup><SourceRoot Include="$(MSBuildThisFileDirectory)" /></ItemGroup></Project>'
+        )
         # Both projects use only the .NET base library. Reuse the existing assets offline.
         (cls.root / "Probe.cs").write_text(PROBE)
         (cls.root / "Probe.csproj").write_text("""
@@ -115,7 +120,8 @@ class ReleaseKitTests(unittest.TestCase):
 """)
         subprocess.run(
             ["dotnet", "build", "Probe.csproj", "--no-restore", "-c", "Release", "-o", "compiled",
-             f"-p:ProjectAssetsFile={assets}", "-p:UseSharedCompilation=false", "-v:q"],
+             f"-p:ProjectAssetsFile={assets}", "-p:ContinuousIntegrationBuild=true",
+             "-p:UseSharedCompilation=false", "-v:q"],
             cwd=cls.root, env=cls.env, check=True, timeout=90,
         )
 
