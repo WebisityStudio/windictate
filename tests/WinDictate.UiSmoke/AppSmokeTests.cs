@@ -251,7 +251,7 @@ public class AppSmokeTests
             foreach (string absent in new[] { "AI cleanup", "API key", "Start with Windows", "Speech quality", "Save a history", "Keep the text on the clipboard" })
                 Assert.DoesNotContain(absent, everything);
             foreach (string shown in new[] { "PRIVACY (FIXED IN THIS PILOT)", "Not used", "On recovery", "Parakeet",
-                "Paste tries to restore plain text. Recovery may overwrite rich content. Cleanup starts after two minutes.",
+                "Paste tries to restore plain text. Pictures and formatting stay unless you choose Copy last dictation. Cleanup starts after two minutes.",
                 "400 ms, whichever is longer" })
                 Assert.Contains(shown, everything);
 
