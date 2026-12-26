@@ -119,7 +119,8 @@ jobs:
           $initial = [xml](Get-Content -LiteralPath $unit[0].FullName -Raw -ErrorAction Stop)
           $inventory = @{ 'WinDictate.Tests' = @($initial.TestRun.Results.UnitTestResult.testName | Sort-Object) }
           function Test-Suite([string]$project, [int]$minimum, [int]$pass) {
-            $flags = if ($pass -eq 1) { @('--logger', 'console;verbosity=normal') } else { @('--no-build') }
+            $flags = @('--no-build')
+            if ($pass -eq 1) { $flags = @('--logger', 'console;verbosity=normal') }
             dotnet test "tests/$project" -c Release --no-restore @flags --results-directory $env:UI_SMOKE_OUT --logger "trx;LogFileName=$project.trx"
             if ($LASTEXITCODE -ne 0) { throw "$project failed on pass $pass" }
             $report = [xml](Get-Content -LiteralPath (Join-Path $env:UI_SMOKE_OUT "$project.trx") -Raw -ErrorAction Stop)
