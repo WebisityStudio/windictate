@@ -279,7 +279,10 @@ public static partial class PilotModel
     {
         if (string.IsNullOrEmpty(raw)) return "";
         if (raw.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
-            return @"\\" + raw[8..];
+        {
+            string unc = @"\\" + raw[8..];
+            return unc.Length < 260 ? unc : raw;
+        }
         if (raw.StartsWith(@"\\?\", StringComparison.Ordinal) &&
             raw.Length > 6 &&
             raw[5] == ':' &&

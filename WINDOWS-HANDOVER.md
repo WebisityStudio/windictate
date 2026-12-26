@@ -1,8 +1,8 @@
 # WinDictate 0.3.3 Windows handover
 
-**Goal — verify the restricted pilot on Windows 11 x64.** Use the exact commit in the handover message on `handoff/windows-0.3.3`. The general edition on `main`, the older tag and the earlier Windows run on `560b79b` do not establish results for this branch.
+**Release remains on hold pending a fresh Windows run.** [QA issue 1](https://github.com/WebisityStudio/windictate/issues/1) and its [evidence](https://github.com/WebisityStudio/windictate/tree/88399c0cb176cb0d7e71467a8f381bf2b8b8ac9f/test-evidence/0.3.3-windows-qa) cover `f932752`. That Windows run passed 386 portable tests, 32 of 33 desktop cases and 38 of 49 tooling tests. It exposed a stale clipboard sequence after close and a lost original copy while another program held the clipboard. The synthetic phrase passed four keywords but changed “the” to “a”. The microphone captured buffers without a confirmed human phrase.
 
-The Mac baseline passed 386 .NET tests and 49 Python tooling tests. The Windows app, smoke project and ReleaseKit compiled there. Windows input, WPF, packaged recognition, real audio, installation and Defender still need evidence. Read [AGENTS.md](AGENTS.md) and the [workflow checks](.agents/skills/workflow/SKILL.md). Verify first. Keep code, GitHub, security settings and existing installations unchanged.
+Use the full new revision supplied separately. The old run and the general edition on `main` provide no release evidence for this revision. Read [AGENTS.md](AGENTS.md) and the [workflow checks](.agents/skills/workflow/SKILL.md). Use a fresh test profile. Keep source, GitHub, existing installations and security settings unchanged.
 
 ## 1. Establish the source and build
 
@@ -34,7 +34,7 @@ python -B -m unittest discover -s tools/tests
 Assert-ToolSuccess 'Python checks'
 ```
 
-Record actual counts, skips and the first failing assertion. The Python fixtures include a shell-style fake SDK and a symlink case. If Windows handles them differently, report the exact failure without enabling developer mode or weakening tests. Continue independent checks if possible. Stop on a source mismatch or failed prerequisite.
+Record actual counts, skips and the first failing assertion. The local baseline is 447 portable and 54 Python tests. Require all 13 preflight cases, including on a standard Windows account. If Windows denies symlink creation with error 1314, the test simulates link metadata for that case. Leave Developer Mode unchanged. Continue independent checks if possible. Stop on a source mismatch or failed prerequisite.
 
 ## 2. Build and verify the local package
 
@@ -53,7 +53,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath $zip
 Get-AuthenticodeSignature -FilePath (Join-Path $runtime 'WinDictate.exe') | Select-Object Status, StatusMessage
 ```
 
-Compare the ZIP digest with its adjacent `.sha256`. Confirm `05-Release/RELEASE-MANIFEST.json` has the expected `sourceCommit`, version `0.3.3`, clean source, passed tests and release-candidate flags. Quarantine failed or mismatched output. Do not use a previous ZIP or attach an unrelated CI report. Check any matching CI evidence with `tools/review.py` per [tools/README.md](tools/README.md). Report local checksums, Authenticode and GitHub build attestation separately.
+Run the verification block from the generated `START-HERE.md` inside the extracted submission. Require its explicit success message for the ZIP sidecar and the complete inventory. Confirm `05-Release/RELEASE-MANIFEST.json` has the expected `sourceCommit`, version `0.3.3`, clean source, passed tests and release-candidate flags. Quarantine failed or mismatched output. Do not use a previous ZIP or attach an unrelated CI report. Check any matching CI evidence with `tools/review.py` per [tools/README.md](tools/README.md). Report local checksums, Authenticode and GitHub build attestation separately.
 
 ## 3. Exercise the interactive desktop
 
@@ -85,6 +85,18 @@ Get-Content -LiteralPath (Join-Path $env:UI_SMOKE_OUT 'notes.txt')
 
 Read both TRX files and inspect the screenshots. Verify the child editor received the paste and exited. Record the actual synthetic transcript. Score the four keywords and a word-for-word comparison separately, including articles. Enumerating devices or checking the default microphone format does not prove a live recording.
 
+### Required retests for issue 1
+
+| QA IDs | Passing evidence on the new commit |
+|---|---|
+| BUG-00 | Run the original `TextWaitingOnTheClipboard` case and all `ClipboardLifecycleTests`. Compare actual sequences after immediate write, keep and replacement. Confirm appended text, expiry, exit cleanup and preservation of a newer copy. |
+| BUG-01, BUG-14 | Block the clipboard while an unread or rendered offer closes. Release it, start another recovery immediately and confirm the original plain text returns. No late write, permanent empty clipboard or deadlock. |
+| BUG-02, BUG-03, BUG-06 | Verify the retry, failed restoration and concurrent-copy tests in `TextInserterTests` and `DictationControllerTests`. Confirm partial typing prompts a destination check and manual copy is available. |
+| BUG-04, BUG-05, BUG-12 | Test a short latched recording with a 1500 ms hold threshold. Press Esc before the first buffer. Test duplicate 31-character input names, including a changed device list. Confirm “Um, we should, uh, send the invoice today.” becomes “We should send the invoice today.” in the cleanup test. |
+| BUG-07 | In a fresh VM leave the first-run notice open. Run the installed executable with `--exit`. Require exit code 0 from both processes within ten seconds. Relaunch and confirm the notice returns. |
+| BUG-08, BUG-13 | Run the installer fixtures and a real disposable install cycle. Include a trailing separator, an inaccessible running process, a relative path, an unrelated file and pre-existing staging and backup directories. The installer must refuse unsafe changes. |
+| BUG-09 through BUG-11 | Verify Git, SDK discovery and the privilege fallback on Windows with no skipped preflight cases. |
+
 ## 4. Check the packaged app
 
 Use invented text only. Follow the [manual test plan](pilot/docs/UAT-TEST-PLAN.md) on an isolated test machine. Leave any test requiring unavailable equipment or unapproved system changes marked as blocked. Prioritise these regressions.
@@ -93,9 +105,9 @@ Use invented text only. Follow the [manual test plan](pilot/docs/UAT-TEST-PLAN.m
 |---|---|
 | Recording | Capture a spoken phrase with a real microphone in a test editor. Pause while holding the shortcut. The microphone must stop. Release the keys and require a fresh shortcut to restart. Esc discards speech. Check hands-free taps either side of the configured threshold, with a 400 ms minimum. |
 | Focus and lock | Switch between two test editors during recognition and during long typing. Lock and unlock between dictation and delivery. No automatic text should reach the second editor or a newly unlocked session. |
-| Clipboard | Test plain text, an image, rich text and a new formatted copy with the same words. Check delayed reads, a busy clipboard, recovery and expiry after two minutes. Preserve a newer copy. Record any retained transcript or formatting loss. Recovery can overwrite non-text content. |
-| Devices and privacy | Try a real USB input if available. Test unplugging during capture and the settings level check. Confirm a distinctive inserted word is absent from a fresh log event with matching time and word count. Inspect only test data. |
-| Installation | The current scripts can delete an entire destination, sibling staging or backup trees and shared startup entries. Never use a real or shared installation. Only exercise install, upgrade, requested exit, uninstall and reinstall on a clean disposable VM with dedicated empty paths and no existing WinDictate data. Verify the first-run notice, process exit code and exit acknowledgement. |
+| Clipboard | Test plain text, an image, rich text and a new formatted copy with the same words. Check delayed reads, a busy clipboard, recovery and expiry after two minutes. Preserve a newer copy. Record any retained transcript or formatting loss. Force failed delivery and confirm rich content survives until an explicit copy. |
+| Devices and privacy | Try a real USB input if available. Test unplugging during capture and the settings level check. If available, use a device simulator that opens and delivers no first buffer. Verify the session ends about five seconds after opening. Confirm a distinctive inserted word is absent from a fresh log event with matching time and word count. Inspect only test data. |
+| Installation | Run `powershell -NoProfile -File .\tests\Installer.Tests.ps1`. On a disposable VM, install into a dedicated empty path and verify the first-run notice, process exit code and exit acknowledgement. Add a test file and confirm upgrade and uninstall both refuse it. Remove that fixture, upgrade and uninstall. Confirm the matching shortcut is removed and startup entries and user data survive. Reinstall and try explicit `-RemoveUserData` with test data only. |
 | Offline and scan | Check operation without network access and observe the process during dictation, separately from idle. Use existing approved scanning controls. Do not change Defender settings or run the hosted CI setup on a personal machine. Missing or inconclusive scan evidence stays unknown. |
 
 ## 5. Return evidence

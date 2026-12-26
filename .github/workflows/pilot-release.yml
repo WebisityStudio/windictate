@@ -63,6 +63,10 @@ jobs:
         shell: pwsh
         run: ./pilot/build-release.ps1 -Output $env:PILOT_OUT
 
+      - name: Check release and verification tools on Windows
+        shell: pwsh
+        run: python -B -m unittest discover -s tools/tests
+
       - name: Locate the package
         id: pkg
         shell: pwsh
@@ -176,6 +180,10 @@ jobs:
           $summary | Add-Content -Encoding utf8 "$env:PILOT_OUT\CI-VERIFICATION.md"
           $summary
 
+      - name: Check installer ownership and upgrades on temporary fixtures
+        shell: powershell
+        run: .\tests\Installer.Tests.ps1
+
       - name: Install, exit, uninstall, reinstall
         shell: pwsh
         env:
@@ -228,6 +236,27 @@ jobs:
             $startup = @(Get-StartupEntries)
             Assert ($startup.Count -eq 0) "a start-up entry was created: $($startup -join ', ')"
             New-Item -ItemType Directory -Force $data | Out-Null
+            if ($round -eq 1) {
+              $exe = Join-Path $dest 'WinDictate.exe'
+              foreach ($launch in 1, 2) {
+                $notice = Start-Process $exe -PassThru
+                $deadline = (Get-Date).AddSeconds(30)
+                do {
+                  Start-Sleep -Milliseconds 150
+                  $notice.Refresh()
+                } until ($notice.HasExited -or $notice.MainWindowTitle -eq 'WinDictate Restricted Pilot' -or (Get-Date) -ge $deadline)
+                Assert (!$notice.HasExited -and $notice.MainWindowTitle -eq 'WinDictate Restricted Pilot') "First-run notice missing on launch $launch"
+                $quit = Start-Process $exe -ArgumentList '--exit' -PassThru
+                Assert ($quit.WaitForExit(12000) -and $quit.ExitCode -eq 0) 'Exit request failed at the first-run notice'
+                Assert ($notice.WaitForExit(2000) -and $notice.ExitCode -eq 0) 'First-run process did not exit cleanly'
+                $settings = Get-Content -Raw -LiteralPath (Join-Path $data 'settings.json') | ConvertFrom-Json
+                Assert (!$settings.NoticeAcknowledged) 'Exit acknowledged the notice'
+                Assert (Test-LogHas 'Exit requested \(--exit\)') 'Notice exit request was not acknowledged'
+                # Do not credit an earlier exit signal to the next launch.
+                Move-Item -LiteralPath $log -Destination (Join-Path $env:RUNNER_TEMP "pilot-notice-$launch.log")
+              }
+              $lines += '- First-run notice appeared twice. Both exit requests and both app processes exited successfully without accepting the notice.'
+            }
             '{ "NoticeAcknowledged": "1" }' | Set-Content -Encoding utf8 (Join-Path $data 'settings.json')
             $proc = Start-Process (Join-Path $dest 'WinDictate.exe') -PassThru
             $deadline = (Get-Date).AddSeconds(180)
@@ -243,14 +272,21 @@ jobs:
             Assert ($proc.ExitCode -eq 0) "program exited with code $($proc.ExitCode) (round $round)"
             Assert (Test-LogHas 'Exit requested \(--exit\)') "program did not acknowledge --exit (round $round)"
             if ($round -eq 1) {
-              # Upgrade check: a stale file from an older install must be removed by an in-place reinstall.
-              $stale = Join-Path $dest 'stale-upgrade-check.tmp'
-              'stale' | Set-Content -Encoding utf8 $stale
+              $unexpected = Join-Path $dest 'unowned.txt'
+              'preserve' | Set-Content -LiteralPath $unexpected
+              foreach ($script in 'Install-WinDictate.ps1', 'Uninstall-WinDictate.ps1') {
+                $blocked = $false
+                try { & (Join-Path $scripts $script) }
+                catch { if ($_.Exception.Message -notmatch 'changed contents') { throw }; $blocked = $true }
+                Assert $blocked "$script accepted an unowned file"
+                Assert ((Get-Content -LiteralPath $unexpected) -eq 'preserve') "$script changed an unowned file"
+              }
+              Remove-Item -LiteralPath $unexpected
               powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $scripts 'Install-WinDictate.ps1')
               Assert ($LASTEXITCODE -eq 0) 'in-place upgrade install failed'
-              Assert (-not (Test-Path -LiteralPath $stale)) 'in-place upgrade left a stale file behind'
+              Assert (Test-Path -LiteralPath (Join-Path $dest '.windictate-install')) 'upgrade lost the installation receipt'
             }
-            powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $scripts 'Uninstall-WinDictate.ps1')
+            powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $scripts 'Uninstall-WinDictate.ps1') -RemoveUserData
             Assert ($LASTEXITCODE -eq 0) "uninstall failed (round $round)"
             Assert (-not (Test-Path -LiteralPath $dest)) 'program folder left behind'
             Assert (-not (Test-Path -LiteralPath $shortcut)) 'shortcut left behind'
@@ -258,7 +294,7 @@ jobs:
             Assert (-not (Get-Process WinDictate -ErrorAction SilentlyContinue)) 'process still running'
             $startup = @(Get-StartupEntries)
             Assert ($startup.Count -eq 0) "a start-up entry is present after uninstall: $($startup -join ', ')"
-            $lines += "- Round ${round}: installed with $([regex]::Match($checked, '\d+').Value) program files checked against SHA256SUMS.txt; started, model verified and loaded, exited on --exit, uninstalled; nothing left behind; no start-up entry (Run and RunOnce keys, Startup folders) at any point."
+            $lines += "- Round ${round}: installed with $([regex]::Match($checked, '\d+').Value) program files checked against SHA256SUMS.txt; started, model verified and loaded, exited on --exit, uninstalled with explicit user-data removal; program, shortcut and test data absent; no start-up entry (Run and RunOnce keys, Startup folders) at any point."
           }
           ("## Install, uninstall, reinstall`n`n" + ($lines -join "`n") + "`n") | Add-Content -Encoding utf8 "$env:PILOT_OUT\CI-VERIFICATION.md"
 

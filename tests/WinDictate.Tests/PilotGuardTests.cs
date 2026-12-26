@@ -87,7 +87,9 @@ public sealed class PilotGuardTests
         var allowed = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
         {
             [Path.Combine("src", "WinDictate", "Core", "AppSettings.cs")] =
-                ["File.WriteAllText(SettingsPath,", "File.Copy(SettingsPath, SettingsPath + \".bad\","],
+                ["File.Copy(SettingsPath, SettingsPath + \".bad\", overwrite: false)",
+                 "new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None)",
+                 "File.Move(pending, SettingsPath, overwrite)", "File.Delete(pending)"],
             [Path.Combine("src", "WinDictate", "Core", "Logger.cs")] =
                 ["File.AppendAllText(LogPath,", "File.Copy(LogPath, LogPath + \".old\",", "File.Delete(LogPath)"],
             [Path.Combine("src", "WinDictate", "Core", "PilotModel.cs")] =
@@ -106,6 +108,10 @@ public sealed class PilotGuardTests
             }
         }
         Assert.True(problems.Count == 0, "Unexpected file writing:\n" + string.Join("\n", problems));
+        // Atomic saves can write and clean up only a unique sibling of settings.json.
+        string settings = File.ReadAllText(Path.Combine(AppSource, "Core", "AppSettings.cs"));
+        var pending = Assert.Single(Regex.Matches(settings, @"\bpending\s*[+?]*=\s*([^;]+);"));
+        Assert.Equal("SettingsPath + \".\" + Guid.NewGuid().ToString(\"N\") + \".tmp\"", pending.Groups[1].Value);
         Assert.Contains("FileAccess.Read", File.ReadAllText(Path.Combine(AppSource, "Core", "PilotModel.cs")));
         string app = File.ReadAllText(Path.Combine(AppSource, "App.xaml.cs"));
         var open = Assert.Single(Regex.Matches(app, @"\bOpenFile\s*\((?!string\b)([^)]*)\)"));

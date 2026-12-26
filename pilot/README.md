@@ -10,7 +10,7 @@ This folder turns the `restricted-pilot-parakeet` branch into the frozen submiss
 | `docs/` | Templates for `START-HERE.md`, `02-Source/BUILD_INSTRUCTIONS.md` and the ten documents in `03-Documentation/`. `{{PLACEHOLDERS}}` are filled from the build |
 | `compliance/` | Licence texts (`licences/`, fetched at the exact versions used), `THIRD-PARTY-NOTICES.txt` (also shipped beside the program), and the AI factsheet and model record templates |
 | `release/` | Templates for the release checklist and the pilot changelog |
-| `scripts/` | `Install-WinDictate.ps1`, `Uninstall-WinDictate.ps1`, copied into `01-Runtime/` |
+| `scripts/` | `Install-WinDictate.ps1`, `Uninstall-WinDictate.ps1` and their shared `Pilot-Install.ps1`, copied into `01-Runtime/` |
 | `sanitise-allowed-hosts.txt` | Public web hosts that may appear in WinDictate's own documents; any other host fails the sanitisation scan |
 
 ## Build

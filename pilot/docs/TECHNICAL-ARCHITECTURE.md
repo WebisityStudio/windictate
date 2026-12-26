@@ -36,10 +36,10 @@ Full inventory with versions, licences and files: `04-Compliance/COMPONENT-INVEN
 
 1. **Start-up.** Single-instance check; processor (AVX, AVX2, FMA) and Visual C++ runtime check; settings load; first-run pilot notice. The keyboard hook is installed on a dedicated thread, and the tray icon appears. In the background, the model file's size and SHA-256 are checked against values compiled into the program, and the model is loaded. A failed check stops the program with an explanation.
 2. **Hotkey down.** The hook sees Ctrl and Alt held (other keys are not recorded or logged). A session starts: the target window and focused control are noted, and the microphone opens on a worker thread.
-3. **Recording.** Audio buffers (30 ms) are appended to a memory stream. The indicator appears once audio is really flowing. A watchdog ends a session whose key release never arrives (secure desktop, UAC prompt). Lock, sleep, a lost microphone or the 5-minute limit end it too.
-4. **Hotkey up.** The microphone is stopped and closed. With the optional hands-free setting, letting go before the greater of 400 ms and the quick-tap setting keeps recording instead, and the next press of the shortcut stops it. Recordings shorter than 0.5 s, cancelled ones and ones without voiced audio are discarded (and their buffers overwritten) without being transcribed.
+3. **Recording.** Audio buffers (30 ms) are appended to a memory stream. The indicator appears once audio is flowing. After the device opens, a timer checks every 500 ms for a missing first buffer (5 seconds) or a gap between buffers (2 seconds). Either timeout ends the session and discards its audio. A watchdog ends a session whose key release never arrives (secure desktop, UAC prompt). Lock, sleep, a lost microphone or the 5-minute limit end it too.
+4. **Hotkey up.** The microphone is stopped and closed. With the optional hands-free setting, letting go before the greater of 400 ms and the quick-tap setting keeps recording instead, and the next press of the shortcut stops it. A hold must reach the configured threshold (500 ms by default). A latched hands-free session bypasses that hold check. Both modes require at least 300 ms of captured audio and a positive voice check. WinDictate discards cancelled, short and silent recordings and wipes their buffers.
 5. **Transcription.** A queue processes one dictation at a time, in the order spoken, so a new recording can start while an earlier one is being recognised. The audio buffer is overwritten as soon as recognition finishes.
-6. **Insertion.** WinDictate checks recording state, workstation locks, modifiers and the target window before sending input. Generic typing repeats those checks between batches. Paste uses delayed rendering and checks ownership before sending Ctrl+V. A clipboard manager can read the text before the destination does. If nothing reads it within two seconds, WinDictate attempts manual recovery. Rich clipboard content prompts a typing attempt first. Failed delivery can still replace that content. See the clipboard table in `DATA-FLOW-AND-PRIVACY.md` for timing and failure cases.
+6. **Insertion.** WinDictate checks recording state, workstation locks, modifiers and the target window before sending input. Generic typing repeats those checks between batches. Paste uses delayed rendering and checks ownership before sending Ctrl+V. A clipboard manager can read the text before the destination does. If nothing reads it within two seconds, WinDictate attempts manual recovery. Rich clipboard content prompts a typing attempt first. If typing fails, the app offers Copy last dictation for two minutes and leaves that content in place. See the clipboard table in `DATA-FLOW-AND-PRIVACY.md` for timing and failure cases.
 7. **Exit.** Tray > Exit or `WinDictate.exe --exit` removes the hook, stops the queue, discards pending audio and attempts to clean up recovery text. Shutdown has a bounded wait for clipboard access.
 
 ## Threads
@@ -53,7 +53,9 @@ Full inventory with versions, licences and files: `04-Compliance/COMPONENT-INVEN
 
 ## Configuration
 
-`%LOCALAPPDATA%\WinDictate\settings.json`, written only from the Settings window: shortcut keys, quick-tap threshold, hands-free, insertion method (paste or type), indicator style, trailing space, microphone, custom words. The model, history, clipboard behaviour, network use and start-up behaviour are fixed in this build, and there are no settings for them. Unknown settings from other builds are ignored and dropped when settings are saved.
+`%LOCALAPPDATA%\WinDictate\settings.json`, stores the following preferences and the pilot notice acknowledgement. The preferences include shortcut keys, quick-tap threshold, hands-free, insertion method (paste or type), indicator style, trailing space, microphone, custom words. The model, history, clipboard behaviour, network use and start-up behaviour are fixed in this build, and there are no settings for them. Unknown settings from other builds are ignored and dropped on save.
+
+The app saves preferences from Settings and attempts to save first-run acknowledgement. At startup it creates missing defaults or backs up malformed data to `settings.json.bad` before replacing it. If reading or backup fails, including when a backup already exists, it uses temporary defaults and blocks saving for that session. A save writes a unique temporary file alongside the original and renames it after flushing.
 
 ## Build and supply chain
 
@@ -66,8 +68,8 @@ Full inventory with versions, licences and files: `04-Compliance/COMPONENT-INVEN
 
 | Interface | Direction | Detail |
 |---|---|---|
-| Keyboard hook | Observe | Ctrl, Alt, Shift and Win state to detect the shortcut; any other key cancels a session. AltGr's added Ctrl (scan code 0x21D) is ignored, so AltGr never counts as Ctrl+Alt. Keys are never recorded, changed or blocked. Injected keystrokes (including WinDictate's own) are ignored |
+| Keyboard hook | Observe | Ctrl, Alt, Shift and Win state to detect the shortcut. Ordinary typing cancels a held recording. During hands-free recording, ordinary typing is allowed and Esc cancels. AltGr's added Ctrl (scan code 0x21D) is ignored, so AltGr never counts as Ctrl+Alt. Keys are never recorded, changed or blocked. Injected keystrokes (including WinDictate's own) are ignored |
 | Focus query | Read | `GetGUIThreadInfo` (window and focused control) when the shortcut goes down and before inserting |
-| Clipboard | Read/write | Paste, recovery, Copy last dictation and explicit copy actions. A message-only window owns delayed offers. Conditional writes check the sequence or owner with the clipboard open |
+| Clipboard | Read/write | Paste, recovery, **Copy last dictation** in the tray and **Copy details** in About. A message-only window owns delayed offers. Writes check the sequence or owner with the clipboard open and record the sequence after Windows closes it |
 | `SendInput` | Write | Ctrl+V, or the text as Unicode keystrokes, to the focused application |
-| Process name | Read | The product description of the target program, for the indicator ("Outlook"). Never the window title |
+| Process name | Read | The product description of the target program, for the glass pill when available (for example Outlook). Never the window title |

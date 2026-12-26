@@ -9,7 +9,7 @@ WinDictate Restricted Pilot {{VERSION}}. Everything below happens on the user's 
 | Microphone audio | Process memory | While the shortcut is held (or, with the optional hands-free setting, until it is pressed again), until recognition ends; then overwritten | Never |
 | Transcript | Process memory; the target application | Until inserted; the last one stays in memory for 2 minutes for "Copy last dictation" | Never by WinDictate (the user saves it in the target application) |
 | Clipboard | Windows clipboard | During paste or recovery. Cleanup attempted after two minutes and at exit | WinDictate requests exclusion from history and cloud sync. Other programs can still read the clipboard |
-| Settings | `%LOCALAPPDATA%\WinDictate\settings.json` | Until uninstalled | Yes: preferences only, no dictated content |
+| Settings | `%LOCALAPPDATA%\WinDictate\settings.json` | Until explicitly removed | Yes: preferences only, no dictated content |
 | Log | `%LOCALAPPDATA%\WinDictate\windictate.log` | Rotated at 1 MB, one older copy kept | Yes: operational events only |
 | Speech model | Program folder | Until uninstalled | Yes: read-only, shipped in the package |
 
@@ -18,7 +18,7 @@ WinDictate Restricted Pilot {{VERSION}}. Everything below happens on the user's 
 - The microphone is opened when the shortcut is pressed and closed when it is released, cancelled, interrupted or ends at 5 minutes. WinDictate never listens in the background.
 - **Hands-free** (Settings > Advanced, off by default): a tap of the shortcut opens the microphone, and it stays open until the shortcut is pressed again, for at most 5 minutes. While it is on, speech near the PC is recorded in memory although no key is held, so the indicator stays on screen for the whole time. Esc, locking the PC, sleep and pausing WinDictate also close the microphone.
 - Audio is captured as 16 kHz mono 16-bit samples into a memory stream, in 30 ms buffers.
-- Each audio buffer WinDictate owns is overwritten with zeros once it is no longer needed: after recognition, or as soon as a recording is discarded. Discard happens when a recording is cancelled, too short (under 0.5 s), silent, or when the microphone was lost. The buffers Windows fills from the microphone are overwritten too. Buffers inside the speech engine are released to the .NET garbage collector, which frees but does not wipe them.
+- Each audio buffer WinDictate owns is overwritten with zeros once it is no longer needed: after recognition, or as soon as a recording is discarded. Both modes discard recordings with less than 300 ms of captured audio, no detected speech, a cancellation or a lost microphone. Hold-to-talk also ignores holds shorter than the configured threshold (500 ms by default). The buffers Windows fills from the microphone are overwritten too. Buffers inside the speech engine are released to the .NET garbage collector, which frees but does not wipe them.
 - The level shown by the indicator and the Settings microphone test is a loudness number only. The Settings test listens for up to 6 seconds, keeps nothing and transcribes nothing.
 - No audio is ever written to a file. The source has no file-writing code outside settings and the log, and a guard test fails the build if any appears.
 
@@ -37,12 +37,13 @@ Dictations still in the queue when WinDictate exits are discarded.
 |---|---|
 | Paste (default) | WinDictate offers the transcript using delayed rendering. Before sending Ctrl+V it checks the window, input readiness and clipboard ownership. A read triggers an attempt to restore the previous plain text after a short delay. A read alone cannot prove insertion |
 | Paste that nothing reads within 2 s | The notice asks the user to check before pasting. The transcript is retained for recovery if WinDictate still owns the clipboard |
-| Clipboard holds pictures, files or formatted text | WinDictate tries typing first. If insertion fails, recovery can replace that content and cannot restore its formatting or files |
-| Clipboard cannot be read | Text is typed instead |
+| Clipboard holds pictures, files or formatted text | WinDictate tries typing. If delivery fails, automatic recovery leaves these formats in place. Choosing **Copy last dictation** replaces them and cannot restore them |
+| Clipboard cannot be read | WinDictate tries typing. If it still cannot read the clipboard after failed delivery, it offers **Copy last dictation** for two minutes |
 | Another program reads the clipboard before the paste (for example a clipboard manager) | The paste's own read cannot be seen; the previous content is put back after 1.5 s |
 | Another program replaces the offer | WinDictate checks ownership before sending and restoring. If it detects a change before confirmation, check the destination and use **Copy last dictation** within two minutes if needed. Windows cannot make checking and sending one indivisible operation |
 | Type mode (setting) | The clipboard is never used, unless insertion fails |
-| Insertion fails (changed focus, held keys, blocked input or workstation lock) | WinDictate tries to keep the text for manual paste. For 30 seconds it protects that copy from subsequent pastes. After two minutes from retention or the recovery notice, whichever is later, it tries up to three times to restore previous plain text or clear the clipboard. A changed clipboard is left alone |
+| Insertion fails (changed focus, held keys, blocked input or workstation lock) | When the clipboard is empty or contains only plain text, WinDictate tries to keep the text there for manual paste. For 30 seconds it protects that copy from subsequent pastes. After two minutes from retention or the recovery notice, whichever is later, it tries up to three times to restore previous plain text or clear the clipboard. A changed clipboard is left alone |
+| A reader locks an unfinished offer | WinDictate keeps the owner window alive and retries restoring the original plain text while it still owns the clipboard. A later dictation can use typing while restoration is pending. Check the destination before using **Copy last dictation** |
 | WinDictate exits | During normal exit it tries to clean up retained text. If another application holds the clipboard, or WinDictate crashes, the text can remain |
 | Every clipboard write | Marked with `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0` and `CanUploadToCloudClipboard = 0` to request exclusion from Windows history and cloud sync. Clipboard managers can ignore these markers |
 
@@ -70,7 +71,7 @@ None. The program has no network code: no update check, telemetry, licence check
 
 ## Absence of transcript history and audio files
 
-There is no history feature, setting or file in this build. The guard tests fail the build if `transcription-history`, a history setting, or any audio-file writing appears in the source. The uninstall script confirms there is nothing of the kind to remove.
+There is no history feature, setting or file in this build. The guard tests fail the build if `transcription-history`, a history setting, or any audio-file writing appears in the source.
 
 ## Windows' own records
 

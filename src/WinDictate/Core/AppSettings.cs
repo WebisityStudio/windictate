@@ -15,7 +15,11 @@ namespace WinDictate.Core;
 /// </summary>
 public sealed class AppSettings
 {
-    public string Hotkey { get; set; } = "Ctrl+Alt";
+    public string Hotkey { get; set; } = HotkeyMonitor.DefaultHotkey;
+
+    // Session state only. Neither flag belongs in settings.json.
+    internal bool InvalidHotkey { get; private set; }
+    internal bool SaveBlocked { get; private set; }
     public int MinHoldMs { get; set; } = 500;
     // Off: record only while the shortcut is held. On: a tap also starts a recording
     // that goes on until the shortcut is pressed again (or the recording limit).
@@ -74,37 +78,87 @@ public sealed class AppSettings
 
     public static AppSettings Load()
     {
-        Directory.CreateDirectory(DataDir);
-        if (!File.Exists(SettingsPath))
-        {
-            var fresh = new AppSettings();
-            Save(fresh);
-            return fresh;
-        }
         try
         {
+            // File.Exists also returns false for access errors. Only a missing
+            // file or folder justifies creating a new settings file.
             return Parse(File.ReadAllText(SettingsPath));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            Logger.Error("settings.json is invalid, recreating defaults (old file kept as settings.json.bad)", ex);
-            try { File.Copy(SettingsPath, SettingsPath + ".bad", true); } catch { }
+            var fresh = new AppSettings();
+            fresh.SaveBlocked = !Save(fresh, overwrite: false);
+            return fresh;
+        }
+        catch (JsonException ex)
+        {
+            Logger.ErrorSummary("Invalid settings.json", ex);
+            try
+            {
+                File.Copy(SettingsPath, SettingsPath + ".bad", overwrite: false);
+            }
+            catch (Exception backupError) when (IsFileError(backupError))
+            {
+                return TemporaryDefaults("Could not back up settings.json", backupError);
+            }
             var fresh = new AppSettings();
             Save(fresh);
             return fresh;
+        }
+        catch (Exception ex) when (IsFileError(ex))
+        {
+            return TemporaryDefaults("Could not read settings.json", ex);
         }
     }
 
-    public static void Save(AppSettings settings)
+    private static bool IsFileError(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or System.Security.SecurityException;
+
+    private static AppSettings TemporaryDefaults(string reason, Exception error)
     {
+        Logger.ErrorSummary(reason + ". Using defaults without saving this session", error);
+        return new AppSettings { SaveBlocked = true };
+    }
+
+    /// <summary>Returns true only after the complete settings file has been written.</summary>
+    public static bool Save(AppSettings settings) => Save(settings, overwrite: true);
+
+    private static bool Save(AppSettings settings, bool overwrite)
+    {
+        if (settings.SaveBlocked) return false;
+        string pending = SettingsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        bool created = false;
         try
         {
             Directory.CreateDirectory(DataDir);
-            File.WriteAllText(SettingsPath, Serialize(settings));
+            // On some filesystems a rename can replace a read-only file.
+            if (overwrite && File.Exists(SettingsPath) && File.GetAttributes(SettingsPath).HasFlag(FileAttributes.ReadOnly))
+                throw new UnauthorizedAccessException();
+
+            // Stage in the same directory so a failed write (e.g. disk full)
+            // cannot leave settings.json empty or only partly written.
+            using (var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                JsonSerializer.Serialize(stream, settings, JsonOptions);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(pending, SettingsPath, overwrite);
+            created = false;
+            return true;
         }
         catch (Exception ex)
         {
-            Logger.Error("Failed to save settings", ex);
+            Logger.ErrorSummary("Failed to save settings", ex);
+            return false;
+        }
+        finally
+        {
+            if (created)
+            {
+                try { File.Delete(pending); }
+                catch (Exception ex) when (IsFileError(ex)) { Logger.ErrorSummary("Could not remove temporary settings", ex); }
+            }
         }
     }
 
@@ -122,7 +176,8 @@ public sealed class AppSettings
     private AppSettings Normalised()
     {
         var defaults = new AppSettings();
-        Hotkey ??= defaults.Hotkey;
+        InvalidHotkey = !HotkeyMonitor.TryParse(Hotkey, out string effective);
+        Hotkey = effective;
         VocabularyHint ??= defaults.VocabularyHint;
         InsertMode ??= defaults.InsertMode;
         Indicator ??= defaults.Indicator;
@@ -140,5 +195,12 @@ public sealed class AppSettings
         JsonSerializer.Serialize(settings, JsonOptions);
 
     /// <summary>Deep copy, so worker threads use a snapshot that the Settings window never edits in place.</summary>
-    public AppSettings Clone() => Parse(Serialize(this));
+    public AppSettings Clone()
+    {
+        var copy = Parse(Serialize(this));
+        // A draft made after a read failure must not overwrite the original
+        // when the lock or access error later clears.
+        copy.SaveBlocked = SaveBlocked;
+        return copy;
+    }
 }

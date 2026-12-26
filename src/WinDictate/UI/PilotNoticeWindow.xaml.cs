@@ -14,7 +14,7 @@ public partial class PilotNoticeWindow : Window
     {
         InitializeComponent();
         NoticeText.Text = PilotNotice.Text;
-        HowToText.Text = PilotNotice.HowTo(hotkey);
+        UpdateHotkey(hotkey);
         if (!firstRun)
         {
             ExitButton.Visibility = Visibility.Collapsed;
@@ -28,6 +28,12 @@ public partial class PilotNoticeWindow : Window
         };
         ExitButton.Click += (_, _) => DialogResult = false;
         SourceInitialized += (_, _) => WindowBackdrop.TryUseGlass(this);
+    }
+
+    internal void UpdateHotkey(string hotkey)
+    {
+        HotkeyMonitor.TryParse(hotkey, out string effective);
+        HowToText.Text = PilotNotice.HowTo(effective);
     }
 
     /// <summary>First launch: true when the user acknowledged the notice.</summary>

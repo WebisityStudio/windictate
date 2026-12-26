@@ -17,6 +17,12 @@ internal sealed class FakeOverlay : IDictationOverlay
 
     public void ShowListening(IntPtr targetWindow, string hint = "", bool endingSoon = false) =>
         Add(hint.Length > 0 ? (endingSoon ? "ending:" : "listening:") + hint : "listening");
+    public int HintUpdates { get; private set; }
+    public void UpdateListeningHint(IntPtr targetWindow, string hint, bool endingSoon)
+    {
+        HintUpdates++;
+        ShowListening(targetWindow, hint, endingSoon);
+    }
     public void ShowStatus(string text) => Add("status:" + text);
     public void SetLevel(float peak) { }
     public void Flash(string text, bool success, int holdMs) => Add((holdMs >= 2000 ? "notice:" : "flash:") + text);
@@ -126,6 +132,7 @@ internal sealed class FakeSpeech : ISpeechToText
 
     public volatile bool Ready = true;   // a model is loaded
     public volatile bool FailEnsure;     // the model file fails its checksum
+    public volatile bool FailLoad;       // the speech runtime fails after verification
     private int _ensureCalls;
     public int EnsureCalls => Volatile.Read(ref _ensureCalls);
 
@@ -142,6 +149,7 @@ internal sealed class FakeSpeech : ISpeechToText
     {
         Interlocked.Increment(ref _ensureCalls);
         if (FailEnsure) throw new ModelUnavailableException(ModelCheck.WrongHash);
+        if (FailLoad) throw new InvalidOperationException("runtime could not load model");
         Ready = true;
         return Task.CompletedTask;
     }
@@ -170,14 +178,17 @@ internal sealed class FakeTextTarget : ITextTarget
     private long _sequence;
 
     public volatile bool ClipboardFails;
+    public bool ClipboardReadFails;
     public volatile bool InputBlocked;           // SendInput rejected (elevated window, secure desktop)
     public volatile bool TypingStopsPartWay;     // Windows accepts only the first keystrokes
     public volatile bool PasteStopsPartWay;      // Windows accepts only part of Ctrl+V (the V key did go down)
     public volatile bool PasteGoesNowhere;       // Ctrl+V reaches no text field: nothing reads the clipboard
     public volatile bool OtherProgramReadsFirst; // a clipboard manager reads each new offer before the paste
     public volatile bool SomeoneCopiesDuringPaste; // another program copies something just after Ctrl+V is sent
+    public volatile bool SomeoneCopiesDuringTyping;
     public TaskCompletionSource? PendingRead { get; set; }
     public Action? BeforeKeep { get; set; }
+    public bool RejectKeep { get; set; }
     private FakeOffer? _offer;
     public Func<bool> KeysHeld { get; set; } = () => false;
 
@@ -230,6 +241,21 @@ internal sealed class FakeTextTarget : ITextTarget
     }
 
     public void RenderDelayedText() => _offer!.Render();
+
+    public bool WithdrawNextOffer { get; set; }
+
+    public Task<IPasteOffer?> OfferForPasteAsync(string text, long expected, string? previous)
+    {
+        lock (_lock)
+        {
+            if (_sequence != expected) return Task.FromResult<IPasteOffer?>(null);
+            if (!WithdrawNextOffer) return OfferForPasteAsync(text);
+            WithdrawNextOffer = false;
+            _clipboard = previous;
+            _sequence++;
+            return Task.FromResult<IPasteOffer?>(null);
+        }
+    }
 
     public Task<IPasteOffer?> OfferForPasteAsync(string text)
     {
@@ -308,7 +334,7 @@ internal sealed class FakeTextTarget : ITextTarget
         public Task<bool> KeepAsync()
         {
             _owner.BeforeKeep?.Invoke();
-            if (IsCurrent != true || _owner.ClipboardFails) return Task.FromResult(false);
+            if (IsCurrent != true || _owner.ClipboardFails || _owner.RejectKeep) return Task.FromResult(false);
             WrittenSequence = _sequence;
             return Task.FromResult(true);
         }
@@ -331,7 +357,8 @@ internal sealed class FakeTextTarget : ITextTarget
     public Task<ClipboardSnapshot> ReadClipboardAsync()
     {
         lock (_lock)
-            return Task.FromResult(ClipboardFails ? ClipboardSnapshot.Unreadable : new ClipboardSnapshot(true, _clipboard, !_otherFormats));
+            return Task.FromResult(ClipboardFails || ClipboardReadFails
+                ? ClipboardSnapshot.Unreadable : new ClipboardSnapshot(true, _clipboard, !_otherFormats));
     }
 
     public Task<bool> ClearClipboardAsync()
@@ -381,6 +408,7 @@ internal sealed class FakeTextTarget : ITextTarget
             if (TypingStopsPartWay)
             {
                 _delivered.Add("type:" + text[..Math.Min(3, text.Length)]);
+                if (SomeoneCopiesDuringTyping) UserCopies("copied meanwhile");
                 return SendResult.Partial;
             }
             _delivered.Add("type:" + text);

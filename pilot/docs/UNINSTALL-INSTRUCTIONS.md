@@ -4,35 +4,25 @@ WinDictate Restricted Pilot {{VERSION}}.
 
 ## With the reference script
 
-**Check the exact destination first.** The script removes the whole folder, including unrelated files. It can also remove another WinDictate installation's startup entries. If the folder or startup entries are shared, stop and have the deployment team review them before removal.
-
-From the package's `01-Runtime` folder (or wherever the script was kept):
+Exit the tray app in every session using this copy. Keep the reference scripts together in the trusted package's `01-Runtime` folder. From there, run
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\Uninstall-WinDictate.ps1
 ```
 
-Use `-AllUsers` (as administrator) or `-Destination <folder>` to match how it was installed. Add `-KeepUserData` to keep the settings and log, for example for a support case.
+Use the same `-AllUsers` (as administrator) and absolute `-Destination` options as at installation. A missing destination does nothing. The script checks the install receipt, scope, location and contents before removing the program. It removes `WinDictate Restricted Pilot.lnk` in the selected Start Menu only if it still targets this executable without arguments. An unreadable process path stops removal. Close running copies in all sessions and retry. It does not edit startup folders or the registry. Remove deployment-managed entries through their deployment tool.
 
-The script removes, in this order, and lists what it removed:
+**Settings and logs are shared by copies running as the same user.** They are kept by default. The old `-KeepUserData` switch is still accepted. To reset the current account after its last copy, include `-RemoveUserData` on the uninstall command. This removes only `settings.json`, `settings.json.bad`, `windictate.log` and `windictate.log.old` from `%LOCALAPPDATA%\WinDictate`, and the directory if empty. For an elevated command this is the account running the command. Review other users' files separately.
 
-| Item | Location |
-|---|---|
-| Running program | Asked to exit (`WinDictate.exe --exit`); stopped if still running after 10 seconds |
-| Executable, libraries and speech model | `%LOCALAPPDATA%\Programs\WinDictate Restricted Pilot` (or `%ProgramFiles%\…` for all users) |
-| Start Menu shortcut | `WinDictate Restricted Pilot.lnk` in the user's (or common) Start Menu |
-| Start-up entries, if any | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WinDictate`, the matching `StartupApproved` value, and a Startup-folder shortcut. This build creates none, but a deployment package or an older build might have |
-| Settings | `%LOCALAPPDATA%\WinDictate\settings.json` (and `settings.json.bad` if a damaged file was ever replaced) |
-| Logs | `%LOCALAPPDATA%\WinDictate\windictate.log` and `windictate.log.old` |
+Omit `-Destination` for the default path. An explicit empty value is rejected. With `-RemoveUserData`, a link in any of the known settings or log paths stops removal before the program folder is touched.
 
-It then checks that none of the folders and shortcuts are left, and fails if any are.
+## Older, manual or changed installations
 
-## Manually
+If the folder was moved, contains links or extra files, has a missing or changed program file, or lacks a valid receipt, the script refuses removal. Do not manufacture a receipt or run an older uninstaller over the folder.
 
-1. Right-click the tray icon and choose **Exit** (or run `WinDictate.exe --exit`).
-2. Delete the program folder.
-3. Delete the Start Menu shortcut, and any Startup-folder shortcut or Run entry your deployment added.
-4. Delete `%LOCALAPPDATA%\WinDictate`.
+1. Close the app and have the deployment owner check the path and files against the original package.
+2. Save unrelated files. Remove only confirmed program files and matching shortcuts. Use the original deployment tool for managed installs and startup entries.
+3. Keep shared settings and logs unless the last user of that profile has confirmed removal.
 
 ## What does not need removing
 
@@ -44,4 +34,4 @@ It then checks that none of the folders and shortcuts are left, and fails if any
 
 ## Reinstalling
 
-Uninstall first, then install as normal. The pilot notice is shown again after a reinstall without `-KeepUserData`.
+Uninstall first, then install as normal. The pilot notice is shown again after a reinstall if the settings were removed.

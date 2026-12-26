@@ -4,6 +4,8 @@ using System.Threading.Channels;
 
 namespace WinDictate.Core;
 
+public enum CopyLastResult { Copied, Expired, Failed }
+
 /// <summary>Timing knobs. The defaults are the app's; tests shorten them.</summary>
 public sealed record DictationTimings
 {
@@ -34,7 +36,7 @@ public sealed record DictationTimings
     /// <summary>...and it is removed from the clipboard this long after the user was told.</summary>
     public int RecoveryClearMs { get; init; } = TextInserter.DefaultClearMs;
 
-    /// <summary>How long the last inserted dictation can still be copied from the tray
+    /// <summary>How long the last dictation can still be copied from the tray
     /// menu (it is kept in memory only, then forgotten).</summary>
     public int LastDictationKeepMs { get; init; } = 120_000;
 
@@ -80,6 +82,11 @@ public sealed class DictationController : IDisposable
     /// Raised once, on a worker thread, with what the check found and a message for the user.</summary>
     public event Action<ModelCheck, string>? ModelUnavailable;
 
+    /// <summary>Raised from a worker after a load attempt, even while a recording owns the tray.</summary>
+    internal event Action? ModelStateChanged;
+    private volatile bool _modelLoadFailed;
+    internal bool ModelLoadFailed => _modelLoadFailed && !_speech.IsReady;
+
     private const int OverlayFadeMs = 350; // the indicator's fade-out after a notice
 
     private readonly IDictationOverlay _overlay;
@@ -100,7 +107,7 @@ public sealed class DictationController : IDisposable
     private int _contextEpoch;        // bumped when the workstation locks or the system suspends
     private bool _locked;
     private bool _suspended;
-    private string? _lastText;        // the last inserted dictation, memory only, for "Copy last dictation"
+    private string? _lastText;        // the last dictation, memory only, for "Copy last dictation"
     private long _lastTextUntil;      // ...available until this tick count
     private int _modelProblemRaised;
 
@@ -171,7 +178,7 @@ public sealed class DictationController : IDisposable
         try
         {
             var progress = new InlineProgress(s => StatusChanged?.Invoke(s));
-            await _speech.EnsureReadyAsync(progress, _shutdown.Token).ConfigureAwait(false);
+            await EnsureModelReadyAsync(progress, _shutdown.Token).ConfigureAwait(false);
             if (IsIdle()) StatusChanged?.Invoke("Ready");
         }
         catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { }
@@ -184,6 +191,24 @@ public sealed class DictationController : IDisposable
         {
             Logger.Error("Model warm-up failed", ex);
             StatusChanged?.Invoke("Model not ready, check log");
+        }
+    }
+
+    private async Task EnsureModelReadyAsync(IProgress<string> progress, CancellationToken ct)
+    {
+        try
+        {
+            await _speech.EnsureReadyAsync(progress, ct).ConfigureAwait(false);
+            _modelLoadFailed = false;
+        }
+        catch (Exception ex) when (ex is not ModelUnavailableException && !ct.IsCancellationRequested)
+        {
+            _modelLoadFailed = true;
+            throw;
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested) ModelStateChanged?.Invoke();
         }
     }
 
@@ -250,7 +275,7 @@ public sealed class DictationController : IDisposable
     private void SetHintLocked(Session session, string hint, bool endingSoon = false)
     {
         session.Hint = hint;
-        if (session.ListeningShown) _overlay.ShowListening(session.Target.Window, hint, endingSoon);
+        if (session.ListeningShown) _overlay.UpdateListeningHint(session.Target.Window, hint, endingSoon);
         else ShowListeningIfDueLocked(session);
     }
 
@@ -323,6 +348,7 @@ public sealed class DictationController : IDisposable
         lock (_lock)
         {
             if (session.Ended || session.CaptureStarted || session.MicFailed) return;
+            _noticeUntil = 0; // Opening replaces a previous notice, just like listening.
             _overlay.ShowStatus("Opening microphone…");
         }
     }
@@ -419,11 +445,13 @@ public sealed class DictationController : IDisposable
             micFailureShown = session.MicFailureShown;
         }
 
-        bool deliberate = session.HeldMs >= settings.MinHoldMs;
+        // The hotkey monitor already accepted the tap that latched hands-free.
+        // The hold threshold is only for filtering accidental hold-to-talk taps.
+        bool deliberate = session.HandsFree || session.HeldMs >= settings.MinHoldMs;
         if (recorder == null)
         {
             if (micFailed && !micFailureShown && deliberate) SessionFeedback("No microphone");
-            else if (!micFailed) SessionDone();
+            else if (!micFailureShown) SessionDone();
             return null;
         }
 
@@ -455,19 +483,19 @@ public sealed class DictationController : IDisposable
             SessionFeedback("Cancelled · hotkey interrupted");
             return null;
         }
-        if (!session.CaptureStarted)
+        if (!session.CaptureStarted && session.EndReason.KeepsAudio())
         {
             // Released before the microphone delivered any audio (a slow Bluetooth
             // headset): there is nothing to transcribe, so say why.
             Forget(rec);
-            if (deliberate && session.EndReason.KeepsAudio()) SessionFeedback("Microphone not ready");
+            if (deliberate) SessionFeedback("Microphone not ready");
             else SessionDone();
             return null;
         }
         if (session.EndReason == SessionEndReason.Cancelled || !deliberate)
         {
             // Quick taps and AltGr-style cancels vanish silently; a deliberate
-            // cancel of a real recording gets feedback.
+            // cancel, including Esc before the first hands-free buffer, gets feedback.
             Forget(rec);
             if (session.EndReason == SessionEndReason.Cancelled && deliberate) SessionFeedback("Cancelled");
             else SessionDone();
@@ -559,7 +587,7 @@ public sealed class DictationController : IDisposable
         {
             // The warm-up has not finished yet (or it failed): load here, with progress.
             PipelineStatus("Loading speech model…");
-            await _speech.EnsureReadyAsync(new InlineProgress(PipelineStatus), ct).ConfigureAwait(false);
+            await EnsureModelReadyAsync(new InlineProgress(PipelineStatus), ct).ConfigureAwait(false);
         }
         PipelineStatus("Transcribing…");
 
@@ -714,9 +742,20 @@ public sealed class DictationController : IDisposable
                 RememberLast(job.Text);
                 PipelineNotice("Clipboard changed · not pasted — use Copy last dictation in the tray menu");
                 break;
+            case InsertOutcome.Lost when result.Reason == RecoveryReason.PartlyTyped:
+                Logger.Warn("Typing stopped part-way and the full dictation could not be placed on the clipboard");
+                RememberLast(job.Text);
+                PipelineNotice("Partly typed · check the text and use Copy last dictation");
+                break;
+            case InsertOutcome.Lost when result.Reason == RecoveryReason.MaybePasted:
+                Logger.Warn("Paste unconfirmed and the dictation could not be kept on the clipboard");
+                RememberLast(job.Text);
+                PipelineNotice("May have been inserted · check before using Copy last dictation");
+                break;
             default:
-                Logger.Error("Could not insert or copy a dictation");
-                PipelineNotice("Couldn't insert or copy — please dictate again");
+                Logger.Warn("Could not complete insertion or automatic clipboard recovery");
+                RememberLast(job.Text);
+                PipelineNotice("Couldn't insert · use Copy last dictation");
                 break;
         }
     }
@@ -824,7 +863,7 @@ public sealed class DictationController : IDisposable
         }, TaskScheduler.Default);
     }
 
-    /// <summary>Keeps the last inserted dictation in memory for a short while, for "Copy last dictation".</summary>
+    /// <summary>Keeps the last dictation in memory for a short while, for "Copy last dictation".</summary>
     private void RememberLast(string text)
     {
         long until = Environment.TickCount64 + _timings.LastDictationKeepMs;
@@ -842,7 +881,7 @@ public sealed class DictationController : IDisposable
         }, TaskScheduler.Default);
     }
 
-    /// <summary>True while the last inserted dictation can still be copied.</summary>
+    /// <summary>True while the last dictation can still be copied.</summary>
     public bool CanCopyLastDictation
     {
         get
@@ -852,25 +891,34 @@ public sealed class DictationController : IDisposable
     }
 
     /// <summary>
-    /// Puts the last inserted dictation on the clipboard (for when a paste went
+    /// Puts the last dictation on the clipboard (for when a paste went
     /// nowhere, for example because the cursor was not in a text box). It is
     /// removed again like undelivered text.
     /// </summary>
-    public async Task<bool> CopyLastDictationAsync()
+    public async Task<bool> CopyLastDictationAsync() =>
+        await CopyLastDictationResultAsync().ConfigureAwait(false) == CopyLastResult.Copied;
+
+    /// <summary>Distinguishes a stale menu selection from a clipboard failure that can be retried.</summary>
+    public async Task<CopyLastResult> CopyLastDictationResultAsync()
     {
         string? text;
         lock (_lock) text = _lastText != null && Environment.TickCount64 < _lastTextUntil ? _lastText : null;
-        if (text == null) return false;
-        bool copied = await _inserter.OfferAsync(text).ConfigureAwait(false);
-        if (copied)
+        if (text == null) return CopyLastResult.Expired;
+        try
         {
-            ScheduleRecoveryClear();
-            lock (_lock)
-            {
-                if (_recording == null) ShowNoticeLocked("Copied · last dictation in clipboard — press Ctrl+V", recovery: false);
-            }
+            if (!await _inserter.OfferAsync(text).ConfigureAwait(false)) return CopyLastResult.Failed;
         }
-        return copied;
+        catch (Exception ex)
+        {
+            Logger.ErrorSummary("Copy last dictation failed", ex);
+            return CopyLastResult.Failed;
+        }
+        ScheduleRecoveryClear();
+        lock (_lock)
+        {
+            if (_recording == null) ShowNoticeLocked("Copied · last dictation in clipboard — press Ctrl+V", recovery: false);
+        }
+        return CopyLastResult.Copied;
     }
 
     /// <summary>Feedback about a session that just ended; dropped if a newer recording already owns the overlay.</summary>

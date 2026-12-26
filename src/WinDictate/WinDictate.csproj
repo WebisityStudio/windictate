@@ -49,7 +49,9 @@
   <Target Name="KeepOnlyX64SpeechEngine" AfterTargets="ComputeFilesToPublish">
     <ItemGroup>
       <_UnwantedSpeechEngine Include="@(ResolvedFileToPublish)"
-          Condition="'%(ResolvedFileToPublish.Extension)' == '.lib' Or $([System.String]::new('%(ResolvedFileToPublish.FullPath)').Contains('win-x86')) Or $([System.String]::new('%(ResolvedFileToPublish.FullPath)').Contains('win-arm64')) Or $([System.String]::new('%(ResolvedFileToPublish.FullPath)').Contains('osx-')) Or $([System.String]::new('%(ResolvedFileToPublish.FullPath)').Contains('linux-'))" />
+          Condition="'%(ResolvedFileToPublish.Extension)' == '.lib'
+            Or $([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.PathInPackage)', '(?i)^runtimes[\\/](?!win-x64[\\/])[^\\/]+[\\/]native[\\/]'))
+            Or $([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.RelativePath)', '(?i)^runtimes[\\/](?!win-x64[\\/])[^\\/]+[\\/]native[\\/]'))" />
       <ResolvedFileToPublish Remove="@(_UnwantedSpeechEngine)" />
     </ItemGroup>
   </Target>

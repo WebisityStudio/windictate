@@ -36,9 +36,19 @@ public static class MicrophoneSelector
     public static bool IsMissing(string? savedName, IReadOnlyList<string> currentDevices) =>
         !string.IsNullOrWhiteSpace(savedName) && !currentDevices.Any(d => SameName(d, savedName));
 
-    internal static bool MatchesSelection(string name, int index, IReadOnlyList<string> devices) =>
-        !string.IsNullOrWhiteSpace(name) && IsValid(index, devices) && SameName(name, devices[index])
-        && devices.Count(d => SameName(d, name)) == 1;
+    internal static bool MatchesSelection(string name, int index, IReadOnlyList<string> devices,
+        IReadOnlyList<string>? originalDevices = null)
+    {
+        if (string.IsNullOrWhiteSpace(name) || !IsValid(index, devices) || !SameName(name, devices[index]))
+            return false;
+        // waveIn may truncate distinct names to the same 31 characters. Keep
+        // the user's explicit index, but reject a change in matching indexes
+        // between filling the Settings list and opening the test device.
+        if (originalDevices == null) return true;
+        IEnumerable<int> Matches(IReadOnlyList<string> list) =>
+            Enumerable.Range(0, list.Count).Where(i => SameName(name, list[i]));
+        return Matches(originalDevices).SequenceEqual(Matches(devices));
+    }
 
     private static bool IsValid(int index, IReadOnlyList<string> devices) => index >= 0 && index < devices.Count;
 

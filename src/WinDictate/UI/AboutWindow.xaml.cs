@@ -13,18 +13,17 @@ namespace WinDictate.UI;
 public partial class AboutWindow : Window
 {
     private static AboutWindow? _open;
-    private readonly string _hotkey;
+    private string _hotkey = "";
 
     public AboutWindow(ModelCheck? modelState, string hotkey = "Ctrl+Alt")
     {
         InitializeComponent();
-        _hotkey = hotkey;
         ProductText.Text = BuildInfo.Product;
         VersionValue.Text = BuildInfo.Version;
         BuiltValue.Text = BuildInfo.BuildDateUtc.Length > 0 ? BuildInfo.BuildDateUtc : "Developer build (not a release)";
         CommitValue.Text = BuildInfo.Commit.Length > 0 ? BuildInfo.Commit : "not recorded";
         CommitValue.ToolTip = CommitValue.Text;
-        ModelValue.Text = DescribeModel(modelState);
+        UpdateDetails(new DictationReadiness(modelState), hotkey);
 
         NoticeButton.Click += (_, _) => PilotNoticeWindow.ShowForReading(_hotkey, this);
         LicenceButton.Click += (_, _) => OpenBesideProgram("LICENSE.txt");
@@ -36,24 +35,31 @@ public partial class AboutWindow : Window
     }
 
     /// <summary>Opens About, or brings the open one to the front.</summary>
-    public static void ShowSingle(ModelCheck? modelState, string hotkey = "Ctrl+Alt")
+    public static void ShowSingle(ModelCheck? modelState, string hotkey = "Ctrl+Alt") =>
+        ShowSingle(new DictationReadiness(modelState), hotkey);
+
+    internal static AboutWindow ShowSingle(DictationReadiness readiness, string hotkey)
     {
-        if (_open != null)
-        {
-            _open.Activate();
-            return;
-        }
-        _open = new AboutWindow(modelState, hotkey);
-        _open.Show();
-        _open.Activate();
+        var window = _open ??= new AboutWindow(readiness.Model, hotkey);
+        window.UpdateDetails(readiness, hotkey);
+        if (!window.IsVisible) window.Show();
+        window.Activate();
+        return window;
     }
 
-    internal static string DescribeModel(ModelCheck? state)
+    internal void UpdateDetails(DictationReadiness readiness, string hotkey)
+    {
+        HotkeyMonitor.TryParse(hotkey, out _hotkey);
+        ModelValue.Text = DescribeModel(readiness.Model, readiness.ModelLoadFailed);
+    }
+
+    internal static string DescribeModel(ModelCheck? state, bool loadFailed = false)
     {
         string file = $"{PilotModel.DisplayName} ({PilotModel.Files.Count} files, encoder SHA-256 {PilotModel.ShortHash}…)";
         return state switch
         {
             ModelCheck.Ok => file + ", checksum verified",
+            null when loadFailed => file + ", could not load. Check the log.",
             null => file + ", being checked",
             _ => file + ", failed its check: " + PilotModel.Explain(state.Value)
         };

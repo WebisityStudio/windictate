@@ -11,7 +11,8 @@ public sealed class AudioRecorder : IAudioCapture
     public event Action? CaptureStarted;      // first buffer arrived: the device really is recording
     public event Action? CaptureLost;         // the device stopped on its own while recording
 
-    /// <summary>Once audio has started, this long without a buffer means the device has gone.</summary>
+    // Allow Bluetooth headsets extra time to switch profiles on first use.
+    private const int FirstBufferLimitMs = 5000;
     private const int StallLimitMs = 2000;
 
     /// <summary>How long to wait for the driver to hand over the last buffers.</summary>
@@ -24,9 +25,8 @@ public sealed class AudioRecorder : IAudioCapture
     private WaveInDevice? _device;
     private long _sampleCount;
     private bool _stopping;
-    private bool _captureStarted;
     private volatile bool _stopRequested;   // Stop or Dispose was called: a stop is expected
-    private long _lastDataTick;             // Environment.TickCount64 of the latest buffer
+    private long? _lastDataTick;             // Environment.TickCount64 of the latest buffer
     private int _lostRaised;
     private System.Threading.Timer? _stallTimer;
 
@@ -50,7 +50,8 @@ public sealed class AudioRecorder : IAudioCapture
         var device = new WaveInDevice(OnData, OnDeviceFailed);
         device.Start(deviceIndex, SpeechGate.SampleRate);
         _device = device;
-        _stallTimer = new System.Threading.Timer(_ => CheckForStall(), null, 500, 500);
+        long openedAt = Environment.TickCount64;
+        _stallTimer = new System.Threading.Timer(_ => CheckForStall(openedAt, Environment.TickCount64), null, 500, 500);
     }
 
     /// <summary>Not asked to stop: the device was unplugged or disabled, or its driver failed.</summary>
@@ -59,12 +60,15 @@ public sealed class AudioRecorder : IAudioCapture
         if (!_stopRequested) RaiseLost($"Microphone stopped while recording ({detail})");
     }
 
-    /// <summary>A device that silently stops delivering buffers is treated as gone, too.</summary>
-    private void CheckForStall()
+    internal void CheckForStall(long openedAt, long now)
     {
-        if (_stopRequested || !Volatile.Read(ref _captureStarted)) return;
-        if (Environment.TickCount64 - Interlocked.Read(ref _lastDataTick) > StallLimitMs)
-            RaiseLost("Microphone stopped delivering audio while recording");
+        lock (_writeLock)
+        {
+            if (_stopRequested) return;
+            int limit = _lastDataTick.HasValue ? StallLimitMs : FirstBufferLimitMs;
+            if (now - (_lastDataTick ?? openedAt) < limit) return;
+        }
+        RaiseLost("Microphone did not deliver audio in time");
     }
 
     private void RaiseLost(string reason)
@@ -75,7 +79,7 @@ public sealed class AudioRecorder : IAudioCapture
         CaptureLost?.Invoke();
     }
 
-    private void OnData(byte[] buffer, int count)
+    internal void OnData(byte[] buffer, int count)
     {
         float peak = 0;
         bool firstAudio = false;
@@ -99,9 +103,8 @@ public sealed class AudioRecorder : IAudioCapture
                 _sampleCount += samples;
                 // Starting can return well before audio flows (Bluetooth headsets
                 // switching profile), so the first buffer is the real start.
-                Interlocked.Exchange(ref _lastDataTick, Environment.TickCount64);
-                firstAudio = !_captureStarted;
-                Volatile.Write(ref _captureStarted, true);
+                firstAudio = !_lastDataTick.HasValue;
+                _lastDataTick = Environment.TickCount64;
             }
         }
         // Raised outside the lock: handlers take the controller's lock.

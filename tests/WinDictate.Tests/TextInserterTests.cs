@@ -224,6 +224,21 @@ public sealed class TextInserterTests
     }
 
     [Fact]
+    public async Task FailedReadCannotAuthorizeAnAutomaticWrite()
+    {
+        _target.UserCopies("original");
+        long sequence = _target.ClipboardSequence;
+        _target.ClipboardReadFails = true;
+        _target.InputBlocked = true;
+        var result = await _inserter.InsertAsync("text", Paste, Here);
+        Assert.Equal(InsertOutcome.Lost, result.Outcome);
+        Assert.Equal(sequence, _target.ClipboardSequence);
+        Assert.Equal("original", _target.Clipboard);
+        Assert.True(await _inserter.OfferAsync("text"));
+        Assert.Equal("text", _target.Clipboard);
+    }
+
+    [Fact]
     public async Task Restore_LeavesAlone_WhatSomeoneElseCopiedDuringThePaste()
     {
         _target.UserCopies("mine");
@@ -250,13 +265,37 @@ public sealed class TextInserterTests
     }
 
     [Fact]
-    public async Task UndeliveredText_IsRemoved_EvenWhenWhatWasThereCannotBePutBack()
+    public async Task AutomaticRecoveryLeavesAPictureAlone_ExplicitCopyStillExpires()
     {
         _target.UserCopiesPicture();
-        await UndeliveredAsync("waiting ");
+        long sequence = _target.ClipboardSequence;
+        var result = await _inserter.KeepForRecoveryAsync("waiting ");
+        Assert.Equal(InsertOutcome.Lost, result.Outcome);
+        Assert.Equal(sequence, _target.ClipboardSequence);
+        Assert.True(_target.ClipboardHasOtherContent);
+        Assert.False(await _inserter.ClearRecoveryNowAsync());
+        Assert.True(await _inserter.OfferAsync("waiting "));
+        Assert.Equal("waiting ", _target.Clipboard);
         _now += 121_000;
         Assert.True(await _inserter.ClearExpiredRecoveryAsync());
         Assert.Null(_target.Clipboard); // cleared: the dictation does not linger
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BlockedTypingPreservesAllFormats(bool typeMode)
+    {
+        _target.UserCopiesFormatted("original");
+        long sequence = _target.ClipboardSequence;
+        _target.InputBlocked = true;
+        var result = await _inserter.InsertAsync("text", typeMode ? Type : Paste, Here);
+        Assert.Equal(InsertOutcome.Lost, result.Outcome);
+        Assert.False(result.OnClipboard);
+        Assert.Equal(sequence, _target.ClipboardSequence);
+        Assert.True(_target.ClipboardHasOtherContent);
+        Assert.Equal("original", _target.Clipboard);
+        Assert.False(await _inserter.ClearRecoveryNowAsync());
     }
 
     [Fact]
@@ -373,6 +412,51 @@ public sealed class TextInserterTests
         Assert.Equal(InsertOutcome.Inserted, result.Outcome);
         Assert.Equal(new[] { "paste:dictation" }, _target.Delivered);
         Assert.Equal("old", _target.Clipboard);
+    }
+
+    [Fact]
+    public async Task WithdrawnRetry_RestoresTheOriginalCopyInsteadOfAnAbandonedOffer()
+    {
+        _target.UserCopies("original");
+        _target.KeysHeld = () => true;
+        _target.RejectWrite = text => text == "original";
+        Assert.Equal(InsertOutcome.KeysHeld, (await _inserter.InsertAsync("interrupted", Paste, Here)).Outcome);
+        Assert.Equal("interrupted", _target.Clipboard);
+
+        _target.RejectWrite = _ => false;
+        _target.KeysHeld = () => false;
+        _target.WithdrawNextOffer = true;
+        Assert.True((await _inserter.InsertAsync("replacement", Paste, Here)).Typed);
+        Assert.Equal("original", _target.Clipboard);
+        Assert.False(await _inserter.ClearRecoveryNowAsync());
+    }
+
+    [Fact]
+    public async Task AfterSuccessfulPasteAndFailedRestore_NextPastePutsBackTheOriginal()
+    {
+        _target.UserCopies("original");
+        _target.RejectWrite = text => text == "original";
+        var first = await _inserter.InsertAsync("first", Paste, Here);
+        Assert.True(first.ClipboardNotRestored);
+        Assert.Equal("first", _target.Clipboard);
+        _target.RejectWrite = _ => false;
+        Assert.Equal(InsertOutcome.Inserted, (await _inserter.InsertAsync("second", Paste, Here)).Outcome);
+        Assert.Equal(new[] { "paste:first", "paste:second" }, _target.Delivered);
+        Assert.Equal("original", _target.Clipboard);
+        Assert.False(await _inserter.ClearRecoveryNowAsync());
+    }
+
+    [Fact]
+    public async Task PartialTypingAndConcurrentCopy_WarnsOfPartialDeliveryAndPreservesCopy()
+    {
+        _target.TypingStopsPartWay = true;
+        _target.SomeoneCopiesDuringTyping = true;
+        var result = await _inserter.InsertAsync("phrase", Type, Here);
+        Assert.Equal(new[] { "type:phr" }, _target.Delivered);
+        Assert.Equal(InsertOutcome.Lost, result.Outcome);
+        Assert.Equal(RecoveryReason.PartlyTyped, result.Reason);
+        Assert.Equal("copied meanwhile", _target.Clipboard);
+        Assert.False(await _inserter.ClearRecoveryNowAsync());
     }
 
     [Fact]

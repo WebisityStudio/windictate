@@ -399,6 +399,24 @@ public class HotkeyMonitorTests
         Assert.Equal("Ctrl+Alt", monitor.ActiveHotkeyText);
     }
 
+    [Theory]
+    [InlineData("Foo")]
+    [InlineData("Ctrl+Foo")]
+    [InlineData("Foo+Ctrl")]
+    [InlineData("Ctrl+")]
+    [InlineData("Ctrl+  +Shift")]
+    [InlineData("Ctrl+Control")]
+    [InlineData("Ctrl+RCtrl")]
+    public void InvalidChord_NeverRecordsWithJustTheSurvivingModifier(string hotkey)
+    {
+        _monitor.Reconfigure(hotkey);
+        Press(RCtrl);
+        Assert.Empty(_events);
+        Assert.Equal("Ctrl+Alt", _monitor.ActiveHotkeyText);
+        Press(LAlt);
+        Assert.Equal(new[] { "start" }, _events);
+    }
+
     [Fact]
     public void SingleSidedToken_Works()
     {

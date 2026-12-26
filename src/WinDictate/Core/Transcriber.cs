@@ -213,18 +213,11 @@ public sealed class Transcriber : ISpeechToText
             int desiredThreads = ParakeetDecoder.ChooseThreadCount(settings.Threads, Environment.ProcessorCount);
             if (desiredThreads != _loadedThreads)
             {
-                _encoder?.Dispose();
+                var previous = _encoder!;
                 _encoder = null;
-                try
-                {
-                    _encoder = await Task.Run(() => LoadVerifiedEncoder(desiredThreads), ct).ConfigureAwait(false);
-                    _loadedThreads = desiredThreads;
-                }
-                catch (ModelUnavailableException)
-                {
-                    DisposeSessionsLocked();
-                    throw;
-                }
+                _encoder = await ReloadEncoderAsync(previous, () => LoadVerifiedEncoder(desiredThreads),
+                    DisposeSessionsLocked, ct).ConfigureAwait(false);
+                _loadedThreads = desiredThreads;
             }
 
             float[] rawSamples = ParakeetAudio.ReadPcm16MonoWav(wav);
@@ -244,6 +237,24 @@ public sealed class Transcriber : ISpeechToText
         finally
         {
             _gate.Release();
+        }
+    }
+
+    // The caller has detached the old encoder under the gate. Native failures
+    // and cancellation also invalidate the remaining sessions. Otherwise the
+    // next EnsureReadyAsync would overwrite them without freeing their handles.
+    internal static async Task<T> ReloadEncoderAsync<T>(T previous, Func<T> load,
+        Action discardSessions, CancellationToken ct) where T : IDisposable
+    {
+        try
+        {
+            previous.Dispose();
+            return await Task.Run(load, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            discardSessions();
+            throw;
         }
     }
 

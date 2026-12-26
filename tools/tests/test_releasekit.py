@@ -1,5 +1,6 @@
 """Offline ReleaseKit checks using the pinned SDK and the restored, package-free tool."""
 
+import csv
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
 
 from tools import preflight
@@ -17,19 +19,59 @@ ROOT = Path(__file__).resolve().parents[2]
 KIT = Path("pilot/tools/ReleaseKit")
 MARKER = "FixtureCanary6548"
 
-# Exercise the real report and document writers without running the build pipeline.
+# Exercise the real writers and cache with local fixtures only.
 PROBE = """
 using ReleaseKit;
+var model = ModelRecord.Load(".");
+if (args[1] == "model")
+    model = model with { Name = "tiny", Files = [new ModelFileRecord(
+        "tiny.bin", 4, args[2], "fixture", "https://fixture.invalid/model")] };
 var ctx = new ReleaseContext {
-    Root = Directory.GetCurrentDirectory(), Version = "0.0.1", Commit = new string('a', 40),
+    Root = args[1] is "model" or "sbom" ? args[0] : Directory.GetCurrentDirectory(),
+    Version = "0.0.1", Commit = new string('a', 40),
     CommitDate = DateTimeOffset.UnixEpoch, BuildDate = DateTimeOffset.UnixEpoch,
-    SdkVersion = "fixture", BranchName = "fixture", Model = ModelRecord.Load("."),
+    SdkVersion = "fixture", BranchName = "fixture", Model = model,
     OutputRoot = args[0], Dirty = args[1] == "dirty", UnitTestsPassed = args[2] == "passed"
 };
-if (args[1] == "report")
-    Sanitiser.WriteReport(Sanitiser.Scan(args[0], args[2]), args[3], ctx);
-else
-    Package.Assemble(ctx, "binaries", "models", "snapshot.zip");
+try {
+    if (args[1] == "collision") {
+        using var first = ctx.ReserveOutput();
+        using var second = ctx.ReserveOutput();
+    } else if (args[1] == "model") {
+        using var http = new HttpClient(new FixtureHandler(args[3]));
+        await ModelFile.ObtainAllAsync(ctx, args.Length > 4 ? args[4] : null, http);
+    } else if (args[1] == "report") {
+        Sanitiser.WriteReport(Sanitiser.Scan(args[0], args[2]), args[3], ctx);
+    } else if (args[1] == "sbom") {
+        Environment.SetEnvironmentVariable("NUGET_PACKAGES", Path.Combine(ctx.Root, "packages"));
+        var components = Sbom.Collect(ctx, Path.Combine(ctx.Root, "runtime"));
+        Sbom.WriteCycloneDx(components, ctx, Path.Combine(ctx.Root, "bom.json"));
+        Sbom.WriteCsv(components, Path.Combine(ctx.Root, "bom.csv"));
+    } else {
+        using var reservation = ctx.ReserveOutput();
+        string publish = Path.Combine(ctx.WorkDir, "publish");
+        Directory.CreateDirectory(publish);
+        foreach (string file in Directory.GetFiles("binaries"))
+            File.Copy(file, Path.Combine(publish, Path.GetFileName(file)));
+        ctx.Log.Add("publish " + publish);
+        Console.WriteLine("Packaged log: " + ctx.LogForPackage().Single());
+        Package.Assemble(ctx, publish, "models", "snapshot.zip");
+    }
+} catch (ReleaseException ex) {
+    Console.Error.WriteLine(ex.Message);
+    return 1;
+}
+return 0;
+
+sealed class FixtureHandler(string value) : HttpMessageHandler {
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) {
+        Console.WriteLine("Fixture request");
+        return Task.FromResult(new HttpResponseMessage(value == "error"
+            ? System.Net.HttpStatusCode.BadGateway : System.Net.HttpStatusCode.OK) {
+            Content = new StringContent(value)
+        });
+    }
+}
 """
 
 
@@ -186,13 +228,140 @@ class ReleaseKitTests(unittest.TestCase):
         sums.write_text("")
         self.assertIn("lists no files", self.invoke("verify", "--path", root))
 
+    def test_publish_filter_uses_runtime_metadata_instead_of_checkout_path(self):
+        project = ET.parse(ROOT / "src/WinDictate/WinDictate.csproj")
+        target = project.find("./Target[@Name='KeepOnlyX64SpeechEngine']")
+        self.assertIsNotNone(target)
+        fixture = ET.Element("Project")
+        group = ET.SubElement(fixture, "ItemGroup")
+        for name, package, relative in [
+            ("WinDictate.exe", "", "WinDictate.exe"),
+            ("onnx.dll", "runtimes/win-x64/native/onnx.dll", "onnx.dll"),
+            ("libonnx.so", "runtimes/linux-x64/native/libonnx.so", "libonnx.so"),
+            ("arm.dll", "", r"runtimes\win-arm64\native\arm.dll"),
+            ("onnx.lib", "", "onnx.lib"),
+        ]:
+            item = ET.SubElement(group, "ResolvedFileToPublish", Include="linux-build-win-arm64/" + name)
+            ET.SubElement(item, "PathInPackage").text = package
+            ET.SubElement(item, "RelativePath").text = relative
+        fixture.append(target)
+        ET.ElementTree(fixture).write(self.folder / "publish.proj")
+        output = subprocess.check_output(
+            ["dotnet", "msbuild", "publish.proj", "-nologo", "-t:KeepOnlyX64SpeechEngine",
+             "-getItem:ResolvedFileToPublish"], cwd=self.folder, env=self.env, text=True, timeout=30)
+        kept = json.loads(output)["Items"]["ResolvedFileToPublish"]
+        self.assertEqual([item["RelativePath"] for item in kept], ["WinDictate.exe", "onnx.dll"])
+
+    def test_direct_model_generation_rejects_malformed_json(self):
+        shutil.copy(ROOT / "global.json", self.work)
+        shutil.copy(ROOT / "pilot/GeneratePilotModel.targets", self.work)
+        project = self.work / "generate.proj"
+        project.write_text("""
+<Project>
+  <PropertyGroup><IntermediateOutputPath>generated/</IntermediateOutputPath></PropertyGroup>
+  <Import Project="GeneratePilotModel.targets" />
+</Project>
+""")
+        manifest = self.work / "model.json"
+        valid = (ROOT / "pilot/model.json").read_text(encoding="utf-8")
+        generated = self.work / "generated/PilotModel.g.cs"
+
+        def generate(text):
+            manifest.write_text(text, encoding="utf-8")
+            return subprocess.run(
+                ["dotnet", "msbuild", project, "-nologo", "-v:q", "-t:GeneratePilotModelMetadata"],
+                cwd=self.work, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30,
+            )
+
+        result = generate(valid)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        expected = generated.read_text(encoding="utf-8")
+        self.assertIn(json.loads(valid)["sha256"], expected)
+        self.assertNotIn("https://", expected)
+        invalid = [valid + "junk", '{"name":"duplicate",' + valid[1:]]
+        invalid.extend('{"unused":' + item + "," + valid[1:] for item in ("truX", "01", r'"\q"', "[1,]"))
+        for bad in invalid:
+            with self.subTest(prefix=bad[:17]):
+                result = generate(bad)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("model.json", result.stdout)
+                self.assertEqual(generated.read_text(encoding="utf-8"), expected)
+
+    def test_model_download_checks_before_cache_commit_and_preserves_local_files(self):
+        cache = self.work / ".model-cache/tiny/tiny.bin"
+        cache.parent.mkdir(parents=True)
+        foreign = cache.with_suffix(".bin.part")
+        foreign.write_bytes(b"another download")
+
+        def obtain(body, *folder, code=1):
+            return self.invoke(self.work, "model", hashlib.sha256(b"good").hexdigest(), body, *folder,
+                               probe=True, code=code)
+
+        for body, error in (("error", "HTTP 502"), ("short", "bytes"), ("oops", "SHA-256")):
+            with self.subTest(body=body):
+                self.assertIn(error, obtain(body))
+                self.assertEqual(list(cache.parent.iterdir()), [foreign])
+                self.assertEqual(foreign.read_bytes(), b"another download")
+        self.assertIn("Fixture request", obtain("good", code=0))
+        self.assertEqual(cache.read_bytes(), b"good")
+        self.assertNotIn("Fixture request", obtain("error", code=0))
+        cache.write_bytes(b"bad!")
+        self.assertNotIn("Fixture request", obtain("good", cache.parent))
+        self.assertEqual(cache.read_bytes(), b"bad!")
+        self.assertIn("SHA-256", obtain("oops"))
+        self.assertEqual(cache.read_bytes(), b"bad!")
+        self.assertIn("Fixture request", obtain("good", code=0))
+        self.assertEqual(cache.read_bytes(), b"good")
+
+    @staticmethod
+    def empty_locks(root):
+        for name in ("src/WinDictate", "tests/WinDictate.Tests", "tests/WinDictate.UiSmoke"):
+            project = root / name
+            project.mkdir(parents=True)
+            (project / "packages.lock.json").write_text('{"dependencies":{}}')
+
+    def test_sbom_requires_metadata_and_preserves_the_licence_expression(self):
+        self.empty_locks(self.work)
+        runtime = self.work / "runtime"
+        runtime.mkdir()
+        (runtime / "WinDictate.deps.json").write_text(json.dumps({
+            "targets": {"test/win-x64": {"Fixture/1.0.0": {}}},
+            "libraries": {"Fixture/1.0.0": {"type": "package"}},
+        }))
+        nuspec = self.work / "packages/fixture/1.0.0/fixture.nuspec"
+        nuspec.parent.mkdir(parents=True)
+        args = (self.work, "sbom", "passed")
+        self.assertIn(".nuspec", self.invoke(*args, probe=True))
+        for metadata in ("", "<license>", '<license type="expression"></license>',
+                         '<license type="expression">MIT</license>' * 2, '<license type="file">missing</license>'):
+            nuspec.write_text(f"<package><metadata>{metadata}</metadata></package>")
+            self.invoke(*args, probe=True)
+        for expression in ("MIT", "MIT OR Apache-2.0", "(MIT OR BSD-2-Clause) AND Apache-2.0"):
+            with self.subTest(expression=expression):
+                nuspec.write_text(f'<package><metadata><license type="expression">{expression}</license></metadata></package>')
+                self.invoke(*args, probe=True, code=0)
+                components = json.loads((self.work / "bom.json").read_bytes())["components"]
+                fixture = next(c for c in components if c["name"] == "Fixture")
+                self.assertEqual(fixture["licenses"], [{"license": {"id": "MIT"}}] if expression == "MIT"
+                                 else [{"expression": expression}])
+                with (self.work / "bom.csv").open(encoding="utf-8", newline="") as f:
+                    self.assertEqual(next(row for row in csv.DictReader(f) if row["Name"] == "Fixture")["Licence"],
+                                     expression)
+        (runtime / "WinDictate.stale.txt").touch()
+        self.assertIn("no known component", self.invoke(*args, probe=True))
+
+    def test_same_version_cannot_race_or_overwrite_a_frozen_package(self):
+        args = (self.work, "collision", "passed")
+        self.assertIn("concurrent build", self.invoke(*args, probe=True))
+        sidecar = self.work / "WinDictate-Restricted-Pilot-0.0.1-Submission.zip.sha256"
+        sidecar.write_bytes(b"preserve")
+        self.assertIn("already exists", self.invoke(*args, probe=True))
+        self.assertEqual(sidecar.read_bytes(), b"preserve")
+
     def test_generated_documents_distinguish_clean_source_from_passing_tests(self):
         for name in ("docs", "compliance", "release", "scripts"):
             shutil.copytree(ROOT / "pilot" / name, self.root / "pilot" / name)
-        for name in ("src/WinDictate", "tests/WinDictate.Tests", "tests/WinDictate.UiSmoke"):
-            project = self.root / name
-            project.mkdir(parents=True)
-            (project / "packages.lock.json").write_text('{"dependencies":{}}')
+        self.empty_locks(self.root)
         binaries = self.root / "binaries"
         binaries.mkdir()
         (binaries / "WinDictate.exe").touch()
@@ -206,10 +375,20 @@ class ReleaseKitTests(unittest.TestCase):
             pass
         for dirty, passed in ((False, True), (False, False), (True, True), (True, False)):
             out = self.work / f"out-{dirty}-{passed}"
-            self.invoke(out, "dirty" if dirty else "clean", "passed" if passed else "skipped", probe=True, code=0)
+            stale = out / "_work/publish/WinDictate.stale.txt"
+            stale.parent.mkdir(parents=True)
+            stale.write_text("other checkout")
+            log = self.invoke(out, "dirty" if dirty else "clean", "passed" if passed else "skipped", probe=True, code=0)
             top = out / "WinDictate-Restricted-Pilot-0.0.1-Submission"
+            self.assertIn("Packaged log: publish <output>/_work/publish", log)
+            self.assertFalse((top / "01-Runtime/win-x64" / stale.name).exists())
+            self.assertEqual(stale.read_text(), "other checkout")
+            for script in ("Install-WinDictate.ps1", "Uninstall-WinDictate.ps1", "Pilot-Install.ps1"):
+                self.assertEqual((top / "01-Runtime" / script).read_bytes(),
+                                 (ROOT / "pilot/scripts" / script).read_bytes())
             release = top / "05-Release"
             manifest = json.loads((release / "RELEASE-MANIFEST.json").read_bytes())
+            self.assertEqual(manifest["buildTool"], "pilot/tools/ReleaseKit")
             self.assertIs(manifest["sourceTreeClean"], not dirty)
             self.assertIs(manifest["unitTestsPassed"], passed)
             self.assertIs(manifest["releaseCandidate"], passed and not dirty)

@@ -31,6 +31,119 @@ public class AppSmokeTests
             Assert.True(SmokeEnvironment.Disposable, SmokeEnvironment.DesktopRequired);
     }
 
+    [DesktopFact]
+    public void ExitRequest_RetriesUntilTheListenerAppears_AndClosesTheModalNotice() => Ui.Run(() =>
+    {
+        string instance = "WinDictate.UiSmoke." + Guid.NewGuid().ToString("N");
+        string signalName = instance + ".Exit";
+        using var running = new Mutex(false, instance);
+        using var started = new ManualResetEventSlim();
+        var request = Task.Run(() =>
+        {
+            started.Set();
+            return App.AskRunningCopyToExit(instance, signalName);
+        });
+        Assert.True(started.Wait(TimeSpan.FromSeconds(2)));
+        Ui.Pump(250); // The first lookup must precede registration.
+        Assert.False(request.IsCompleted);
+
+        var notice = new PilotNoticeWindow("Ctrl+Alt", firstRun: true);
+        using var signal = new EventWaitHandle(false, EventResetMode.AutoReset, signalName);
+        bool signalled = false;
+        var wait = App.RegisterExitHandler(signal, notice.Dispatcher, () =>
+        {
+            signalled = true;
+            notice.Close();
+        });
+        var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        timeout.Tick += (_, _) => notice.Close();
+        timeout.Start();
+        try
+        {
+            Assert.False(notice.ShowDialog() == true);
+            Assert.True(signalled, "The exit signal should close the notice without accepting it.");
+            running.Dispose();
+            Assert.True(Ui.Wait(request, 2000));
+        }
+        finally
+        {
+            timeout.Stop();
+            wait.Unregister(null);
+        }
+    });
+
+    [DesktopFact]
+    public void Settings_RetainsEditsAfterFailedSave_AndAppliesOnlyAfterRetry() => Ui.Run(() =>
+    {
+        Assert.StartsWith("WinDictate.UiSmoke-", Path.GetFileName(AppSettings.DataDir));
+        var active = new AppSettings { MinHoldMs = 500, Hotkey = "RCtrl" };
+        Assert.True(AppSettings.Save(active));
+        var settings = new SettingsWindow(active);
+        var saved = new List<AppSettings>();
+        settings.Saved += saved.Add;
+        try
+        {
+            settings.Show();
+            settings.MinHoldBox.Text = "750";
+            File.SetAttributes(AppSettings.SettingsPath, FileAttributes.ReadOnly);
+            try
+            {
+                settings.SaveButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.True(settings.IsVisible);
+                Assert.True(settings.SaveErrorText.IsVisible);
+                Assert.Equal("750", settings.MinHoldBox.Text);
+                Assert.Empty(saved);
+                Assert.Equal(500, active.MinHoldMs);
+                Assert.Equal(500, AppSettings.Load().MinHoldMs);
+            }
+            finally { File.SetAttributes(AppSettings.SettingsPath, FileAttributes.Normal); }
+
+            settings.SaveButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Assert.False(settings.IsVisible);
+            Assert.Equal(750, Assert.Single(saved).MinHoldMs);
+            Assert.Equal(750, AppSettings.Load().MinHoldMs);
+            Assert.Equal("RCtrl", AppSettings.Load().Hotkey);
+        }
+        finally { if (settings.IsVisible) settings.Close(); }
+    });
+
+    [DesktopFact]
+    public void OpenWindows_RefreshTheModelAndShortcut_WithoutResettingEdits() => Ui.Run(() =>
+    {
+        var settings = new SettingsWindow(new AppSettings { Hotkey = "Ctrl+Foo" });
+        var checking = new DictationReadiness(null);
+        var about = AboutWindow.ShowSingle(checking, "Ctrl+Foo");
+        try
+        {
+            settings.Show();
+            settings.MinHoldBox.Text = "875";
+            Assert.Equal(new[] { "Ctrl", "Alt" }, settings.ShortcutKeys.Items.Cast<string>());
+            Assert.Contains("Checking", settings.StatusText.Text);
+            Assert.Contains("being checked", about.ModelValue.Text);
+            var failed = checking with { ModelLoadFailed = true };
+            settings.UpdateReadiness(failed);
+            about.UpdateDetails(failed, "Ctrl+Alt");
+            Assert.Contains("could not load", settings.StatusText.Text);
+            Assert.Contains("could not load", about.ModelValue.Text);
+
+            var ready = new DictationReadiness(ModelCheck.Ok);
+            settings.UpdateReadiness(ready);
+            Assert.StartsWith("Ready", settings.StatusText.Text);
+            Assert.Equal("875", settings.MinHoldBox.Text);
+            settings.AboutButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Assert.Contains("checksum verified", about.ModelValue.Text);
+            Assert.Same(about, AboutWindow.ShowSingle(ready, "RCtrl"));
+            about.NoticeButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            var notice = Assert.Single(about.OwnedWindows.OfType<PilotNoticeWindow>());
+            Assert.Contains("RCtrl", notice.HowToText.Text);
+        }
+        finally
+        {
+            about.Close();
+            settings.Close();
+        }
+    });
+
     [DesktopTheory]
     [InlineData(IndicatorStyle.Pill)]
     [InlineData(IndicatorStyle.Glow)]
@@ -69,6 +182,11 @@ public class AppSmokeTests
             Ui.Pump(300);
             Assert.Equal("Opening microphone", WordsWindow(presenter).NoticeText.Text);
 
+            // A short retry displaces a recovery notice and ends before the minimum hold.
+            presenter.Flash("Copied · last dictation in clipboard — press Ctrl+V", false, 2500);
+            presenter.ShowListening(IntPtr.Zero);
+            Ui.Pump(200);
+            Assert.True(Shown(presenter).Main);
             presenter.Hide();
             Ui.Pump(200);
             Assert.False(Shown(presenter).Main || Shown(presenter).Words, "Hide: should hide at once");
@@ -330,7 +448,11 @@ public class AppSmokeTests
             Assert.True(result.TypedToSpareClipboard, "typed rather than pasted, to leave the picture alone");
             Assert.Equal(dictated, box.Text);
             Assert.True(System.Windows.Clipboard.ContainsImage(), "the picture must still be on the clipboard");
-            Ui.Note("picture-survives", "checked: with a picture on the clipboard the dictation was typed and the picture was still there afterwards");
+            var recovery = Ui.Wait(inserter.KeepForRecoveryAsync(dictated));
+            Assert.Equal(InsertOutcome.Lost, recovery.Outcome);
+            Assert.False(recovery.OnClipboard);
+            Assert.True(System.Windows.Clipboard.ContainsImage(), "automatic recovery must leave the picture alone");
+            Ui.Note("picture-survives", "checked: the picture survived typing and automatic recovery");
         }
         finally
         {
@@ -397,7 +519,7 @@ public class AppSmokeTests
 
         Assert.True(target.ClearClipboardAsync().GetAwaiter().GetResult(), "clearing the clipboard");
         read = target.ReadClipboardAsync().GetAwaiter().GetResult();
-        Assert.True(read.Readable);
+        Assert.True(read.CanRestore, "an empty clipboard can safely be restored");
         Assert.Null(read.Text);
 
         using var delayed = target.OfferForPasteAsync(text).GetAwaiter().GetResult();

@@ -21,7 +21,7 @@ public partial class SettingsWindow : Window
     private const double MicBarWidth = 64;
 
     private readonly AppSettings _settings;
-    private readonly ModelCheck? _modelState;        // the model check's result, or null while it runs
+    private DictationReadiness _readiness;
     private readonly List<string> _micNames = new(); // current waveIn devices, by index
     private int _missingMicItem = -1;                // combo index of a "(not connected)" entry
     private IDictationIndicator? _preview;           // the indicator shown by the Preview button
@@ -33,25 +33,30 @@ public partial class SettingsWindow : Window
     private bool _micHeard;
     private double _micLevel;
 
-    public event Action? Saved;
+    public event Action<AppSettings>? Saved;
 
     public SettingsWindow(AppSettings settings, ModelCheck? modelState = null)
     {
         InitializeComponent();
         _settings = settings;
-        _modelState = modelState;
         MaxHeight = Math.Max(420, SystemParameters.WorkArea.Height - 24);
         VersionText.Text = $"{BuildInfo.Product} {BuildInfo.Version}";
 
         LoadInto();
         PopulateMics();
         MicRow.Tag = MicLine();
-        RefreshStatus();
+        UpdateReadiness(new DictationReadiness(modelState));
+        if (_settings.SaveBlocked)
+        {
+            SaveButton.IsEnabled = false;
+            ShowSaveError("Settings could not be read or backed up. Check file permissions and any " +
+                "settings.json.bad backup, then restart WinDictate.");
+        }
 
         SaveButton.Click += (_, _) => Save();
         CloseButton.Click += (_, _) => Close();
         OpenDataButton.Click += (_, _) => OpenDataFolder();
-        AboutButton.Click += (_, _) => AboutWindow.ShowSingle(_modelState, _settings.Hotkey);
+        AboutButton.Click += (_, _) => AboutWindow.ShowSingle(_readiness, _settings.Hotkey);
         IndicatorPreviewButton.Click += (_, _) => PreviewIndicator();
         MicTestButton.Click += (_, _) => ToggleMicTest();
         MicBox.SelectionChanged += (_, _) => OnMicChosen();
@@ -73,7 +78,8 @@ public partial class SettingsWindow : Window
 
     private void LoadInto()
     {
-        SelectCombo(HotkeyBox, _settings.Hotkey);
+        HotkeyMonitor.TryParse(_settings.Hotkey, out string shortcut);
+        SelectCombo(HotkeyBox, shortcut);
         ShowShortcutKeys();
         MinHoldBox.Text = _settings.MinHoldMs.ToString();
         VocabBox.Text = _settings.VocabularyHint;
@@ -91,9 +97,10 @@ public partial class SettingsWindow : Window
         ShortcutKeys.ItemsSource = SettingsLogic.HotkeyKeys((HotkeyBox.SelectedItem as ComboBoxItem)?.Content?.ToString());
 
     /// <summary>The line at the top: where things stand.</summary>
-    private void RefreshStatus()
+    internal void UpdateReadiness(DictationReadiness readiness)
     {
-        SettingsStatus status = SettingsLogic.StatusLine(_modelState);
+        _readiness = readiness;
+        SettingsStatus status = readiness.SettingsLine;
         StatusText.Text = status.Text;
         StatusText.ToolTip = status.Text;
         StatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,
@@ -176,20 +183,20 @@ public partial class SettingsWindow : Window
         MicRow.Tag = MicLine();
     }
 
-    private void SaveMicChoice()
+    private void SaveMicChoice(AppSettings draft)
     {
         int item = MicBox.SelectedIndex;
         if (_missingMicItem >= 0 && item == _missingMicItem)
             return; // chosen microphone is unplugged: keep it as saved
         if (item <= 0 || item - 1 >= _micNames.Count)
         {
-            _settings.MicDeviceIndex = MicrophoneSelector.SystemDefault;
-            _settings.MicDeviceName = "";
+            draft.MicDeviceIndex = MicrophoneSelector.SystemDefault;
+            draft.MicDeviceName = "";
         }
         else
         {
-            _settings.MicDeviceIndex = item - 1;
-            _settings.MicDeviceName = _micNames[item - 1];
+            draft.MicDeviceIndex = item - 1;
+            draft.MicDeviceName = _micNames[item - 1];
         }
     }
 
@@ -214,7 +221,7 @@ public partial class SettingsWindow : Window
         }
         int device = item > 0 && item - 1 < _micNames.Count ? item - 1 : MicrophoneSelector.SystemDefault;
 
-        string? selectedName = device < 0 ? null : _micNames[device];
+        string[] originalDevices = _micNames.ToArray();
         var recorder = new AudioRecorder { MeasureOnly = true };
         _micTest = recorder;
         _micHeard = false;
@@ -230,10 +237,10 @@ public partial class SettingsWindow : Window
         });
         Task opening = Task.Run(() =>
         {
-            if (selectedName != null)
+            if (device >= 0)
             {
                 var devices = AudioRecorder.DeviceNames();
-                if (!MicrophoneSelector.MatchesSelection(selectedName, device, devices))
+                if (!MicrophoneSelector.MatchesSelection(originalDevices[device], device, devices, originalDevices))
                     throw new InvalidOperationException("Microphone selection changed");
             }
             recorder.Start(device);
@@ -291,18 +298,36 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        _settings.Hotkey = (HotkeyBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Ctrl+Alt";
-        _settings.MinHoldMs = minHold;
-        _settings.VocabularyHint = VocabBox.Text.Trim();
-        _settings.InsertMode = TypeRadio.IsChecked == true ? "type" : "paste";
-        _settings.AddTrailingSpace = TrailingSpaceBox.IsChecked == true;
-        _settings.HandsFree = HandsFreeBox.IsChecked == true;
-        _settings.Indicator = SelectedIndicator() == IndicatorStyle.Glow ? "glow" : "pill";
-        SaveMicChoice();
+        if (!HotkeyMonitor.TryParse((HotkeyBox.SelectedItem as ComboBoxItem)?.Content?.ToString(), out string shortcut))
+        {
+            AdvancedToggle.IsChecked = true;
+            ShowSaveError("Choose a valid shortcut before saving.");
+            return;
+        }
+        var draft = _settings.Clone();
+        draft.Hotkey = shortcut;
+        draft.MinHoldMs = minHold;
+        draft.VocabularyHint = VocabBox.Text.Trim();
+        draft.InsertMode = TypeRadio.IsChecked == true ? "type" : "paste";
+        draft.AddTrailingSpace = TrailingSpaceBox.IsChecked == true;
+        draft.HandsFree = HandsFreeBox.IsChecked == true;
+        draft.Indicator = SelectedIndicator() == IndicatorStyle.Glow ? "glow" : "pill";
+        SaveMicChoice(draft);
 
-        AppSettings.Save(_settings);
-        Saved?.Invoke();
+        if (!AppSettings.Save(draft))
+        {
+            ShowSaveError("Could not save your changes. Your previous settings are still active. " +
+                "Check file permissions and free disk space, then try again.");
+            return;
+        }
+        Saved?.Invoke(draft);
         Close();
+    }
+
+    private void ShowSaveError(string message)
+    {
+        SaveErrorText.Text = message;
+        SaveErrorText.Visibility = Visibility.Visible;
     }
 
     private static void SelectCombo(System.Windows.Controls.ComboBox box, string value)

@@ -61,6 +61,9 @@ public partial class App : Application
             Logger.Error("Unhandled domain exception", ex.ExceptionObject as Exception);
 
         Logger.Init();
+        // The first-run notice runs a nested dispatcher. IT must be able to exit
+        // the app there without anyone having to acknowledge the notice.
+        ListenForExitRequests();
 
         // Can this PC run the speech engine at all? Checked before anything native loads.
         string? problem = SystemCheck.Problem(SystemCheck.CpuSupported(), SystemCheck.MissingRuntimeLibraries());
@@ -73,6 +76,18 @@ public partial class App : Application
         }
 
         _settings = AppSettings.Load();
+        if (_settings.SaveBlocked)
+        {
+            MessageBox.Show("WinDictate cannot safely save settings. It will use defaults and keep your acknowledgement " +
+                "for this session only. Ask IT to check file permissions and any settings.json.bad backup, then restart WinDictate.",
+                "WinDictate", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        if (_settings.InvalidHotkey)
+        {
+            MessageBox.Show($"The shortcut in settings.json is invalid. WinDictate will use {_settings.Hotkey}. " +
+                "Choose a different shortcut in Settings under Advanced.",
+                "WinDictate", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
 
         // The pilot-use notice: dictation only starts once it has been acknowledged.
         if (!PilotNotice.IsAcknowledged(_settings))
@@ -84,19 +99,26 @@ public partial class App : Application
                 return;
             }
             _settings.NoticeAcknowledged = PilotNotice.Version;
-            AppSettings.Save(_settings);
-            Logger.Info($"Pilot notice version {PilotNotice.Version} acknowledged");
+            if (AppSettings.Save(_settings))
+                Logger.Info($"Pilot notice version {PilotNotice.Version} acknowledged");
+            else
+            {
+                Logger.Warn($"Pilot notice version {PilotNotice.Version} acknowledged for this session only");
+                if (!_settings.SaveBlocked)
+                    MessageBox.Show("Your acknowledgement applies to this session. WinDictate could not save it " +
+                        "and will ask again next time.", "WinDictate", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
 
         // The listening indicator (glass pill or edge glow); its windows are only
         // created on screen the first time something is shown.
         _indicators = new IndicatorPresenter(Dispatcher, IndicatorFactory.ParseStyle(_settings.Indicator));
 
-        OnStatus("Starting…"); // before the model warm-up can report "Ready"
         _transcriber = new Transcriber(configuredThreads: _settings.Threads);
         _controller = new DictationController(_settings, _indicators,
             new WindowsDictationPlatform(), _transcriber, new WindowsTextTarget());
         _controller.StatusChanged += OnStatus;
+        _controller.ModelStateChanged += () => Dispatcher.BeginInvoke(RefreshStatus);
         _controller.ModelUnavailable += (check, message) => Dispatcher.BeginInvoke(() => OnModelUnavailable(check, message));
         _controller.Start();
 
@@ -143,9 +165,7 @@ public partial class App : Application
                 "WinDictate", MessageBoxButton.OK, MessageBoxImage.Error);
         }
 
-        ListenForExitRequests();
         SetupTray();
-        if (!_hookInstalled) OnStatus("Shortcut unavailable");
         Logger.Info($"Ready. Hotkey = {_hotkeys.ActiveHotkeyText}, hook {(_hookInstalled ? "installed" : "NOT installed")}");
     }
 
@@ -165,17 +185,19 @@ public partial class App : Application
     /// and waits up to 10 seconds for it to finish.
     /// </summary>
     /// <returns>True when no copy is running any more.</returns>
-    private static bool AskRunningCopyToExit()
+    internal static bool AskRunningCopyToExit(string instanceName = SingleInstanceName, string signalName = ExitSignalName)
     {
-        if (EventWaitHandle.TryOpenExisting(ExitSignalName, out EventWaitHandle? signal))
-        {
-            using (signal) signal.Set();
-        }
+        bool sent = false;
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed < TimeSpan.FromSeconds(10))
         {
-            if (!Mutex.TryOpenExisting(SingleInstanceName, out Mutex? running)) return true;
+            if (!Mutex.TryOpenExisting(instanceName, out Mutex? running)) return true;
             running.Dispose();
+            // The first process can own the mutex for a moment before registering the event.
+            if (!sent && EventWaitHandle.TryOpenExisting(signalName, out EventWaitHandle? signal))
+            {
+                using (signal) sent = signal.Set();
+            }
             Thread.Sleep(100);
         }
         return false;
@@ -186,12 +208,11 @@ public partial class App : Application
         try
         {
             _exitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ExitSignalName);
-            _exitWait = ThreadPool.RegisterWaitForSingleObject(_exitSignal, (_, _) =>
-                Dispatcher.BeginInvoke(() =>
-                {
-                    Logger.Info($"Exit requested ({ExitArgument})");
-                    Shutdown();
-                }), null, Timeout.Infinite, executeOnlyOnce: true);
+            _exitWait = RegisterExitHandler(_exitSignal, Dispatcher, () =>
+            {
+                Logger.Info($"Exit requested ({ExitArgument})");
+                Shutdown();
+            });
         }
         catch (Exception ex)
         {
@@ -199,18 +220,25 @@ public partial class App : Application
         }
     }
 
+    internal static RegisteredWaitHandle RegisterExitHandler(EventWaitHandle signal,
+        System.Windows.Threading.Dispatcher dispatcher, Action shutdown) =>
+        ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => dispatcher.BeginInvoke(shutdown),
+            null, Timeout.Infinite, executeOnlyOnce: true);
+
     /// <summary>The model is missing or not the approved file: nothing can work, so say so and exit.</summary>
     private void OnModelUnavailable(ModelCheck check, string message)
     {
         _modelProblem = check;
+        RefreshStatus();
         MessageBox.Show("WinDictate cannot start dictation.\n\n" + message +
             "\n\nAsk IT to reinstall WinDictate Restricted Pilot. Expected model: " + PilotModel.DisplayName +
             " in models\\ (encoder SHA-256 " + PilotModel.Sha256 + ").", "WinDictate", MessageBoxButton.OK, MessageBoxImage.Error);
         Quit(3);
     }
 
-    private ModelCheck? ModelState =>
-        _modelProblem ?? (_transcriber?.IsReady == true ? ModelCheck.Ok : null);
+    private DictationReadiness Readiness => new(
+        _modelProblem ?? (_transcriber?.IsReady == true ? ModelCheck.Ok : null),
+        _hookInstalled, _hotkeys?.Enabled ?? true, _controller?.ModelLoadFailed == true);
 
     private void SetupTray()
     {
@@ -229,7 +257,7 @@ public partial class App : Application
         enabledItem.CheckedChanged += (_, _) =>
         {
             _hotkeys!.Enabled = enabledItem.Checked;
-            OnStatus(enabledItem.Checked ? "Ready" : "Paused");
+            RefreshStatus();
         };
         menu.Items.Add(enabledItem);
 
@@ -238,8 +266,10 @@ public partial class App : Application
         var copyLastItem = new ToolStripMenuItem("Copy last dictation");
         copyLastItem.Click += async (_, _) =>
         {
-            if (_controller == null || !await _controller.CopyLastDictationAsync())
-                _tray?.ShowBalloonTip(3000, "WinDictate", "Could not copy the last dictation. Please try again.", ToolTipIcon.Warning);
+            if (_controller == null) return;
+            var result = await _controller.CopyLastDictationResultAsync();
+            if (SettingsLogic.CopyFailure(result) is string message)
+                _tray?.ShowBalloonTip(3000, "WinDictate", message, ToolTipIcon.Warning);
         };
         menu.Items.Add(copyLastItem);
         menu.Opening += (_, _) => copyLastItem.Enabled = _controller?.CanCopyLastDictation == true;
@@ -251,7 +281,7 @@ public partial class App : Application
         menu.Items.Add(settingsItem);
 
         var aboutItem = new ToolStripMenuItem("About…");
-        aboutItem.Click += (_, _) => AboutWindow.ShowSingle(ModelState, _hotkeys!.ActiveHotkeyText);
+        aboutItem.Click += (_, _) => AboutWindow.ShowSingle(Readiness, _hotkeys!.ActiveHotkeyText);
         menu.Items.Add(aboutItem);
 
         var logItem = new ToolStripMenuItem("Open log");
@@ -272,7 +302,7 @@ public partial class App : Application
             ContextMenuStrip = menu
         };
         _tray.DoubleClick += (_, _) => OpenSettings(hotkeyInfo);
-        if (_lastStatus != null) OnStatus(_lastStatus); // a status reported before the tray existed
+        RefreshStatus();
     }
 
     private string HotkeyHint() => SettingsLogic.TrayHint(_hotkeys!.ActiveHotkeyText, _settings.HandsFree);
@@ -287,16 +317,19 @@ public partial class App : Application
     private void OpenSettings(ToolStripMenuItem hotkeyInfo)
     {
         var existing = Windows.OfType<SettingsWindow>().FirstOrDefault();
-        if (existing != null) { existing.Activate(); return; }
+        if (existing != null) { existing.UpdateReadiness(Readiness); existing.Activate(); return; }
 
-        var win = new SettingsWindow(_settings, ModelState);
-        win.Saved += () =>
+        var win = new SettingsWindow(_settings);
+        win.UpdateReadiness(Readiness);
+        win.Saved += settings =>
         {
+            _settings = settings;
             _hotkeys!.Reconfigure(_settings.Hotkey);
             ApplyHandsFree();
             hotkeyInfo.Text = HotkeyHint();
             _controller!.UpdateSettings(_settings);
             _indicators!.UseStyle(IndicatorFactory.ParseStyle(_settings.Indicator));
+            RefreshStatus();
             Logger.Info($"Settings updated. Hotkey = {_hotkeys.ActiveHotkeyText}, insert = {_settings.InsertMode}, indicator = {_settings.Indicator}, hands-free = {(_settings.HandsFree ? "on" : "off")}");
         };
         win.Show();
@@ -351,20 +384,32 @@ public partial class App : Application
         _hotkeys?.Reset();
     }
 
-    private string? _lastStatus; // UI thread only
+    private string _lastStatus = "Starting…"; // unmodified controller status, UI thread only
 
     private void OnStatus(string status)
     {
         Dispatcher.BeginInvoke(() =>
         {
-            status = SettingsLogic.TrayStatus(status, _hookInstalled, _hotkeys?.Enabled ?? true);
             _lastStatus = status;
-            if (_tray == null) return;
-            var text = $"WinDictate - {status}";
-            _tray.Text = text.Length > 63 ? text[..63] : text;
-            bool busy = status is "Listening…" or "Transcribing…" or "Inserting…" or "Loading speech model…";
-            _tray.Icon = busy ? _busyIcon : _idleIcon;
+            RefreshStatus();
         });
+    }
+
+    private void RefreshStatus()
+    {
+        if (_tray == null || _hotkeys == null) return;
+        var readiness = Readiness;
+        string status = readiness.TrayText(_lastStatus);
+        var text = $"WinDictate - {status}";
+        _tray.Text = text.Length > 63 ? text[..63] : text;
+        bool busy = status is "Listening…" or "Transcribing…" or "Inserting…" or "Loading speech model…";
+        _tray.Icon = busy ? _busyIcon : _idleIcon;
+        foreach (Window window in Windows)
+        {
+            if (window is SettingsWindow settings) settings.UpdateReadiness(readiness);
+            if (window is AboutWindow about) about.UpdateDetails(readiness, _hotkeys.ActiveHotkeyText);
+            if (window is PilotNoticeWindow notice) notice.UpdateHotkey(_hotkeys.ActiveHotkeyText);
+        }
     }
 
     private static void OpenFile(string path)

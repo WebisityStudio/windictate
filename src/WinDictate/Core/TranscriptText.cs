@@ -147,7 +147,8 @@ public static class TranscriptText
         text = LeadingFiller.Replace(text, "");
         text = SentenceStartFiller.Replace(text, m => m.Groups[1].Value + CapitaliseStart(m.Groups[2].Value));
         text = TrailingFillerSentence.Replace(text, "");
-        text = MidFiller.Replace(text, m => m.Value.StartsWith(',') && m.Value.EndsWith(',') ? ", " : " ");
+        // Commas framing a hesitation belong to the hesitation itself.
+        text = MidFiller.Replace(text, " ");
         text = TrailingFiller.Replace(text, "$1");
         text = StutteredWord.Replace(text, m =>
             IsAbbreviation(m.Groups[1].Value) || IsAbbreviation(m.Groups[2].Value) ? m.Value : m.Groups[1].Value);

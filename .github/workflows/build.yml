@@ -35,7 +35,18 @@ jobs:
       - name: Test
         run: dotnet test tests/WinDictate.Tests/WinDictate.Tests.csproj -c Release --no-restore
 
+      - name: Identify builds eligible for general distribution
+        id: edition
+        shell: pwsh
+        run: |
+          $product = dotnet msbuild src/WinDictate/WinDictate.csproj -nologo -getProperty:Product
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot determine the product' }
+          $general = ($product -ceq 'WinDictate') -and !(Test-Path -LiteralPath 'pilot/model.json')
+          if (!$general) { Write-Host 'Use pilot-release for the restricted pilot and its pinned model.' }
+          "general=$($general.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+
       - name: Publish (self-contained win-x64)
+        if: steps.edition.outputs.general == 'true'
         run: >
           dotnet publish src/WinDictate/WinDictate.csproj
           -c Release -r win-x64 --self-contained true --no-restore
@@ -44,6 +55,7 @@ jobs:
           -o publish/WinDictate
 
       - name: Stage docs alongside the binary
+        if: steps.edition.outputs.general == 'true'
         shell: pwsh
         run: |
           Copy-Item README.md publish/WinDictate/README.md
@@ -55,10 +67,12 @@ jobs:
           Copy-Item LICENSE publish/WinDictate/LICENSE.txt
 
       - name: Zip
+        if: steps.edition.outputs.general == 'true'
         shell: pwsh
         run: Compress-Archive -Path publish/WinDictate/* -DestinationPath WinDictate-win-x64.zip -Force
 
       - name: Upload build artifact
+        if: steps.edition.outputs.general == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: WinDictate-win-x64
@@ -66,7 +80,7 @@ jobs:
           retention-days: 30
 
       - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.edition.outputs.general == 'true' && startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

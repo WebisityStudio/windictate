@@ -66,12 +66,22 @@ internal static class ClipboardAccess
         {
             IDataObject? data = Clipboard.GetDataObject();
             string[] formats = data?.GetFormats(autoConvert: false) ?? Array.Empty<string>();
-            bool onlyText = formats.All(PlainTextFormats.Contains);
+            // OLE can return no data object for an empty clipboard. Confirm the
+            // absence of native formats before treating that as safe to replace.
+            if (formats.Length == 0)
+                return CountClipboardFormats() == 0 && Marshal.GetLastPInvokeError() == 0
+                    ? new ClipboardSnapshot(true, null, true) : ClipboardSnapshot.Unreadable;
+            if (!formats.All(PlainTextFormats.Contains)) return new ClipboardSnapshot(true, null, false);
             string? text = Clipboard.ContainsText(TextDataFormat.UnicodeText)
                 ? Clipboard.GetText(TextDataFormat.UnicodeText)
                 : null;
-            return new ClipboardSnapshot(true, text, onlyText);
+            // A failed conversion must not turn an advertised format into an empty clipboard.
+            if (string.IsNullOrEmpty(text)) return ClipboardSnapshot.Unreadable;
+            return new ClipboardSnapshot(true, text, true);
         }, ClipboardSnapshot.Unreadable, "Clipboard read");
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern int CountClipboardFormats();
 
     public static Task<bool> TryClearAsync() =>
         RunAsync(() =>

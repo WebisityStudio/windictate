@@ -58,6 +58,54 @@ public class TranscriberTests
     }
 
     [Fact]
+    public async Task EncoderReload_DisposesRemainingSessionsOnNativeFailureAndCancellation()
+    {
+        using var previous = new MemoryStream();
+        using var decoder = new MemoryStream();
+        using var preprocessor = new MemoryStream();
+        void Discard()
+        {
+            decoder.Dispose();
+            preprocessor.Dispose();
+        }
+
+        var failure = new InvalidOperationException("simulated encoder failure");
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Transcriber.ReloadEncoderAsync(previous, () =>
+            {
+                Assert.False(previous.CanRead);
+                throw failure;
+            }, Discard, CancellationToken.None));
+        Assert.Same(failure, thrown);
+        Assert.False(decoder.CanRead);
+        Assert.False(preprocessor.CanRead);
+
+        using var retry = new MemoryStream();
+        bool discarded = false;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Transcriber.ReloadEncoderAsync(retry, () => throw new InvalidOperationException(),
+                () => discarded = true, new CancellationToken(canceled: true)));
+        Assert.False(retry.CanRead);
+        Assert.True(discarded);
+    }
+
+    [Fact]
+    public async Task EncoderReload_ReleasesOldEncoderBeforeLoadingAndKeepsCompanionsOnSuccess()
+    {
+        using var previous = new MemoryStream();
+        using var next = new MemoryStream();
+        using var decoder = new MemoryStream();
+        var loaded = await Transcriber.ReloadEncoderAsync(previous, () =>
+        {
+            Assert.False(previous.CanRead);
+            return next;
+        }, decoder.Dispose, CancellationToken.None);
+        Assert.Same(next, loaded);
+        Assert.True(loaded.CanRead);
+        Assert.True(decoder.CanRead);
+    }
+
+    [Fact]
     public void EncoderReloadVerification_RejectsMissingAndTamperedFiles()
     {
         string dir = Path.Combine(Path.GetTempPath(), "WinDictate.Tests", "reload-" + Guid.NewGuid().ToString("N"));

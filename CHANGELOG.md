@@ -128,7 +128,7 @@ no new network calls.
   store its name.
 - Requirements in the README and quick start: Windows 11, the Microsoft Visual
   C++ 2022 x64 Redistributable, and a CPU with AVX2.
-- [docs/TESTING.md](docs/TESTING.md): manual test checklist for Windows 11.
+- [Historical Windows 11 test checklist](https://github.com/WebisityStudio/windictate/blob/f3367f83f9243c1e334ca84149fb53d75291cee2/docs/TESTING.md).
 
 ### Changed
 

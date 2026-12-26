@@ -25,14 +25,14 @@ This restricted build is for a controlled workplace pilot: post-event dictation 
 - **No external cleanup.** The optional AI clean-up feature of the open-source version is removed from this build: there is no code, no setting and no endpoint.
 - **No transcript history.** Nothing dictated is saved. The history option of the open-source version is removed.
 - **No audio files.** Audio is held in memory only while recording, is overwritten once the dictation is finished, and is never written to disk.
-- **Clipboard.** WinDictate tries to restore plain text after a paste. It marks dictated text to request exclusion from Windows clipboard history and cloud sync. Failed delivery can replace existing content with recovery text. Check the clipboard if cleanup fails.
+- **Clipboard.** WinDictate tries to restore plain text after a paste. It marks dictated text to request exclusion from Windows clipboard history and cloud sync. Automatic recovery leaves pictures, files and formatting alone. Choosing **Copy last dictation** replaces them. Check the clipboard if cleanup fails.
 
 ## The user stays in control
 
 - By default, recording happens only while the shortcut is held, up to 5 minutes per dictation. Pressing **Esc** (or any other key) before letting go cancels it, and the audio is discarded.
 - **Hands-free is optional and off by default.** A user who cannot or does not want to hold the keys can switch it on: tap to start, tap to stop, with the indicator on screen throughout and the same 5-minute limit.
-- A small indicator above the taskbar shows when the microphone is recording, and names the application the text will go into.
-- Text is only inserted into the window (and, where Windows exposes it, the field) where the dictation started. If the focus has moved, the text goes to the clipboard instead, with a notice.
+- Both indicators show when the microphone is recording. The glass pill also names the destination application when Windows provides a name.
+- Text is only inserted into the window (and, where Windows exposes it, the field) where the dictation started. If focus moves, check the recovery notice. Use **Copy last dictation** if the clipboard could not hold the transcript.
 - **Review everything.** Speech recognition can mishear names, numbers, amounts, acronyms and specialist terms. The first-run notice says so, and the user must acknowledge it before dictating.
 
 ## Permitted and prohibited pilot uses

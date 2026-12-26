@@ -16,7 +16,11 @@ WinDictate Restricted Pilot {{VERSION}}. The program folder `01-Runtime/win-x64`
 
 ### With the reference script (per user, no administrator rights)
 
-**Use a dedicated program folder.** The script replaces the entire destination. It can also remove existing sibling folders with the same name ending in `.previous` or `.staging`. Check all three paths first. Stop if they hold anything you need to keep.
+**Use a trusted, dedicated local folder.** Keep `Pilot-Install.ps1` alongside both entry scripts. Choose an absent or empty directory for the first install. For all users, choose a location writable only by administrators. Keep the package and destination free of symbolic links and junctions.
+
+For upgrades, use the same absolute path and scope. Each installation gets a `.windictate-install` receipt recording its location, scope, directories and file hashes. A mismatch, an extra file or an unrelated shortcut stops installation. The receipt protects against mistakes and cannot authenticate a package. Verify the package separately. An upgrade uses unique sibling folders and leaves existing `.staging` and `.previous` folders alone. If interrupted, inspect any reported paths before retrying. For a pre-receipt or modified copy, follow the manual review in [Uninstall instructions](UNINSTALL-INSTRUCTIONS.md).
+
+Omit `-Destination` to use the default. Passing an empty string is an error. If shortcut creation fails, the installer tries to restore the previous installation and reports the preserved staging folder. Check those paths before retrying.
 
 From the `01-Runtime` folder:
 
@@ -31,7 +35,7 @@ powershell -ExecutionPolicy Bypass -File .\Install-WinDictate.ps1
 | What the script checks | Every program file against `05-Release/SHA256SUMS.txt` before copying (when present) |
 | What it does not add | Start-up entry, service, scheduled task, registry settings, firewall rules |
 
-For all users of the PC, run as administrator with `-AllUsers`. The destination becomes `%ProgramFiles%\WinDictate Restricted Pilot` and the shortcut goes in the common Start Menu. `-Destination <folder>` chooses another folder.
+For all users of the PC, run as administrator with `-AllUsers`. The destination becomes `%ProgramFiles%\WinDictate Restricted Pilot` and the common Start Menu gets `WinDictate Restricted Pilot.lnk`. Each account keeps its own notice, preferences and logs. Even with `-AllUsers`, removal with `-RemoveUserData` affects only the account running that command. `-Destination <folder>` chooses another folder.
 
 ### Manually or with a deployment tool
 
@@ -41,7 +45,7 @@ For all users of the PC, run as administrator with `-AllUsers`. The destination 
 
 **Detection method:** the file `WinDictate.exe` in the destination folder, product version `{{VERSION}}`. Optionally also its SHA-256, from `05-Release/RELEASE-MANIFEST.json` (`executableSha256`).
 
-**Uninstall command for a deployment tool:** `powershell -ExecutionPolicy Bypass -File Uninstall-WinDictate.ps1` (add `-AllUsers` to match the install).
+Use your deployment tool to remove a manually copied install. The reference uninstaller requires a receipt written by the reference installer.
 
 ## 3. Locations
 
@@ -67,12 +71,12 @@ If the model is missing or fails its checksum, WinDictate shows why and exits. R
 
 - One copy runs per user session (a second start says it is already running).
 - Right-click the tray icon for: **Enabled** (pause/resume), **Copy last dictation**, **Settings…**, **About…**, **Open log**, **Exit**.
-- **Exit** ends the process completely: the keyboard hook is removed, the microphone is closed, any undelivered text is removed from the clipboard, and the process ends.
+- **Exit** ends the process completely: the keyboard hook is removed, the microphone is closed, the app attempts to clear its retained clipboard text, and the process ends.
 - `WinDictate.exe --exit` asks a running copy to exit in the same way. It waits up to 10 seconds and returns exit code 0 once no copy is running. Use it in scripts before replacing or removing files.
 
 ## 6. Starting with Windows
 
-The pilot build has no option to start with Windows, and installation adds no start-up entry. If the pilot owners decide it should start automatically for pilot users, add a shortcut to `WinDictate.exe` in the Startup folder (or the deployment tool's equivalent). The uninstall script removes it again.
+The pilot build has no option to start with Windows, and installation adds no start-up entry. If the pilot owners decide it should start automatically for pilot users, add a shortcut to `WinDictate.exe` in the Startup folder (or the deployment tool's equivalent). Remove this entry through the same deployment tool when the pilot ends.
 
 ## 7. Version check
 

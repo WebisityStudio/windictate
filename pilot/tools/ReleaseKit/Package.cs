@@ -203,7 +203,7 @@ public static class Package
             ["programDllSha256"] = Hashing.Sha256Of(Path.Combine(runtime, "WinDictate.dll")),
             ["prerequisites"] = new JsonArray("Windows 11 x64", "CPU with AVX, AVX2 and FMA", "Microsoft Visual C++ 2015-2022 Redistributable (x64)"),
             ["buildDateUtc"] = ctx.BuildDate.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ"),
-            ["buildTool"] = "pilot/tools/ReleaseKit (build-release.ps1)"
+            ["buildTool"] = "pilot/tools/ReleaseKit"
         };
         Json.WriteUtf8Lf(path, manifest.ToJsonString(Json.Readable) + "\n");
     }

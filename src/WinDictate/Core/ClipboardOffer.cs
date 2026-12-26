@@ -33,7 +33,8 @@ internal sealed class ClipboardOffer : IPasteOffer
     private readonly TaskCompletionSource<bool> _opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _readAfterPaste = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _replaced = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly Queue<Action> _work = new();
+    private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Queue<Action<bool>> _work = new();
     private readonly long? _expected;
     private readonly string? _previous;
     private IntPtr _window;
@@ -42,7 +43,7 @@ internal sealed class ClipboardOffer : IPasteOffer
     private volatile bool _pasteSent;
     private volatile bool _readBeforePaste;  // rendered for someone else first: later reads are invisible
     private volatile bool _promised;         // the text is announced on the clipboard but not rendered yet
-    private volatile bool _handedOver;       // the caller has the offer (false: it gave up waiting and typed instead)
+    private bool _withdrawOnClose; // only an explicit keep or replacement commits the offer
 
     private ClipboardOffer(string text, long? expected = null, string? previous = null)
     {
@@ -74,9 +75,9 @@ internal sealed class ClipboardOffer : IPasteOffer
                     if (NativeMethods.GetClipboardSequenceNumber() != expected) return null;
                     if (!Win32.EmptyClipboard()) return null;
                     if (text != null && (!PutPrivacyMarkers() || !PutText(text))) return null;
-                    return NativeMethods.GetClipboardSequenceNumber();
                 }
                 finally { Win32.CloseClipboard(); }
+                return owner.PublishedSequence();
             }
             finally
             {
@@ -98,11 +99,18 @@ internal sealed class ClipboardOffer : IPasteOffer
             return null;
         }
         await Task.Delay(SettleMs).ConfigureAwait(false);
-        offer._handedOver = true;
         return offer;
     }
 
     public void PasteSent() => _pasteSent = true;
+
+    // A rendered but uncommitted offer must not become the next paste's original copy.
+    internal static async Task<bool> WaitForWithdrawalsAsync()
+    {
+        Task settled = Win32.PendingWithdrawals();
+        if (settled.IsCompleted) return true;
+        return await Task.WhenAny(settled, Task.Delay(1000)).ConfigureAwait(false) == settled;
+    }
 
     public async Task<PasteRead> WaitForReadAsync(int timeoutMs)
     {
@@ -116,57 +124,55 @@ internal sealed class ClipboardOffer : IPasteOffer
         return _replacedBySomeoneElse ? PasteRead.Replaced : PasteRead.NotRead;
     }
 
+    // Windows may add text formats as CloseClipboard returns. Sample afterwards,
+    // then check the owner so a racing user copy can never be marked for cleanup.
+    private long? PublishedSequence()
+    {
+        long sequence = NativeMethods.GetClipboardSequenceNumber();
+        return !_replacedBySomeoneElse && Win32.GetClipboardOwner() == _window ? sequence : null;
+    }
+
     public Task<ReplaceResult> ReplaceWithAsync(string? text) => OnThread(() =>
     {
-        if (_replacedBySomeoneElse) return ReplaceResult.LeftAlone; // someone else's content is on the clipboard now
+        if (_replacedBySomeoneElse) return ReplaceResult.LeftAlone;
         if (!OpenClipboardWithRetry()) return ReplaceResult.Failed;
         try
         {
-            // Checked with the clipboard open, so nobody can put something new on it in between.
             if (_replacedBySomeoneElse || Win32.GetClipboardOwner() != _window) return ReplaceResult.LeftAlone;
             if (!Win32.EmptyClipboard()) return ReplaceResult.Failed;
             _promised = false;
-            if (text != null && (!PutPrivacyMarkers() || !PutText(text)))
-            {
-                // If a restore fails after emptying, only keep a transcript that can be marked private.
-                if (Win32.EmptyClipboard() && PutPrivacyMarkers() && PutText(_text))
-                    WrittenSequence = NativeMethods.GetClipboardSequenceNumber();
-                return ReplaceResult.Failed;
-            }
-            WrittenSequence = NativeMethods.GetClipboardSequenceNumber();
-            return ReplaceResult.Replaced;
+            if (text != null && (!PutPrivacyMarkers() || !PutText(text))) return ReplaceResult.Failed;
         }
-        finally
-        {
-            Win32.CloseClipboard();
-        }
+        finally { Win32.CloseClipboard(); }
+        _withdrawOnClose = false;
+        WrittenSequence = PublishedSequence();
+        return WrittenSequence.HasValue ? ReplaceResult.Replaced : ReplaceResult.LeftAlone;
     }, ReplaceResult.Failed);
 
     public Task<bool> KeepAsync() => OnThread(() =>
     {
-        if (_replacedBySomeoneElse) return false;
-        if (!OpenClipboardWithRetry()) return false;
+        if (_replacedBySomeoneElse || !OpenClipboardWithRetry()) return false;
         try
         {
             if (_replacedBySomeoneElse || Win32.GetClipboardOwner() != _window) return false;
             if (_promised && !PutText(_text)) return false;
             if (!Win32.IsClipboardFormatAvailable(Win32.CF_UNICODETEXT)) return false;
             _promised = false;
-            WrittenSequence = NativeMethods.GetClipboardSequenceNumber();
-            return true;
         }
-        finally
-        {
-            Win32.CloseClipboard();
-        }
+        finally { Win32.CloseClipboard(); }
+        _withdrawOnClose = false;
+        WrittenSequence = PublishedSequence();
+        return WrittenSequence.HasValue;
     }, false);
 
     public void Dispose()
     {
-        if (_closed) return;
-        _closed = true;
-        IntPtr window = _window;
-        if (window != IntPtr.Zero) Win32.PostMessageW(window, Win32.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        lock (_work)
+        {
+            if (_closed) return;
+            _closed = true;
+            if (_window != IntPtr.Zero) Win32.PostMessageW(_window, Win32.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        }
         _opened.TrySetResult(false);
     }
 
@@ -177,7 +183,10 @@ internal sealed class ClipboardOffer : IPasteOffer
         try
         {
             _window = Win32.CreateMessageWindow(this);
-            if (_window == IntPtr.Zero || !OpenClipboardWithRetry())
+            // Arm the owner's retry path before touching a user's clipboard. It
+            // also services a close request if posting WM_CLOSE fails.
+            if (_window == IntPtr.Zero || Win32.SetTimer(_window, 1, 100, IntPtr.Zero) == 0 ||
+                !OpenClipboardWithRetry())
             {
                 _opened.TrySetResult(false);
                 if (_window != IntPtr.Zero) Win32.DestroyWindow(_window);
@@ -189,6 +198,7 @@ internal sealed class ClipboardOffer : IPasteOffer
                 if (!_closed && (_expected == null || NativeMethods.GetClipboardSequenceNumber() == _expected)
                     && Win32.EmptyClipboard())
                 {
+                    _withdrawOnClose = true;
                     if (PutPrivacyMarkers())
                     {
                         // Delayed rendering returns NULL even on success. Check the advertised format.
@@ -196,26 +206,16 @@ internal sealed class ClipboardOffer : IPasteOffer
                         ok = Win32.IsClipboardFormatAvailable(Win32.CF_UNICODETEXT);
                     }
                     _promised = ok;
-                    if (!ok || _closed)
-                    {
-                        WithdrawOffer();
-                        ok = false;
-                    }
                 }
             }
-            finally
-            {
-                Win32.CloseClipboard();
-            }
+            finally { Win32.CloseClipboard(); }
             if (!ok || _closed)
             {
-                // Not offered, or the caller stopped waiting meanwhile and typed the text:
-                // destroying the window withdraws an offer nobody will follow up.
+                _closed = true;
                 _opened.TrySetResult(false);
-                Win32.DestroyWindow(_window);
-                return;
+                if (CloseWhenSafe()) return;
             }
-            _opened.TrySetResult(true);
+            else _opened.TrySetResult(true);
 
             while (Win32.GetMessageW(out var message, IntPtr.Zero, 0, 0) > 0)
             {
@@ -230,12 +230,23 @@ internal sealed class ClipboardOffer : IPasteOffer
         }
         finally
         {
-            _closed = true;
-            Win32.Forget(_window);
             lock (_work)
             {
-                // Anything still queued would wait forever: run it here, on this thread.
-                while (_work.Count > 0) _work.Dequeue()();
+                _closed = true;
+                while (_work.TryDequeue(out var pending)) pending(false);
+            }
+            try
+            {
+                if (_window != IntPtr.Zero)
+                {
+                    TryWithdraw();
+                    Win32.DestroyWindow(_window);
+                }
+            }
+            finally
+            {
+                Win32.Forget(_window);
+                _finished.TrySetResult();
             }
         }
     }
@@ -247,10 +258,9 @@ internal sealed class ClipboardOffer : IPasteOffer
         {
             case Win32.WM_RENDERFORMAT:
                 // Someone is reading the text (the clipboard is open for them: do not open it).
-                if ((uint)wParam.ToInt64() == Win32.CF_UNICODETEXT)
+                if (!_closed && _promised && (uint)wParam.ToInt64() == Win32.CF_UNICODETEXT)
                 {
                     if (!PutText(_text)) return IntPtr.Zero;
-                    WrittenSequence = NativeMethods.GetClipboardSequenceNumber();
                     _promised = false;
                     if (_pasteSent) _readAfterPaste.TrySetResult();
                     else _readBeforePaste = true;
@@ -258,31 +268,8 @@ internal sealed class ClipboardOffer : IPasteOffer
                 return IntPtr.Zero;
 
             case Win32.WM_RENDERALLFORMATS:
-                // The window is going away while the text is only announced. If the caller
-                // has the offer, render it, so the clipboard is never left with a promise
-                // nobody can keep. If the caller gave up waiting for the offer (and typed
-                // the text instead), withdraw it.
-                if (_promised && Win32.OpenClipboard(window))
-                {
-                    try
-                    {
-                        if (Win32.GetClipboardOwner() == window)
-                        {
-                            if (_handedOver)
-                            {
-                                if (PutText(_text)) _promised = false;
-                            }
-                            else
-                            {
-                                WithdrawOffer();
-                            }
-                        }
-                    }
-                    finally
-                    {
-                        Win32.CloseClipboard();
-                    }
-                }
+                // Never publish an uncommitted transcript as a side effect of disposal.
+                TryWithdraw();
                 return IntPtr.Zero;
 
             case Win32.WM_DESTROYCLIPBOARD:
@@ -296,17 +283,23 @@ internal sealed class ClipboardOffer : IPasteOffer
                 return IntPtr.Zero;
 
             case Win32.WM_APP_RUN:
-                lock (_work)
+                while (true)
                 {
-                    while (_work.Count > 0) _work.Dequeue()();
+                    Action<bool>? pending;
+                    lock (_work) if (!_work.TryDequeue(out pending)) break;
+                    pending(!_closed);
                 }
                 return IntPtr.Zero;
 
             case Win32.WM_CLOSE:
-                Win32.DestroyWindow(window);
+            case Win32.WM_TIMER when _closed:
+                _closed = true;
+                CloseWhenSafe();
                 return IntPtr.Zero;
 
             case Win32.WM_DESTROY:
+                Win32.Forget(window);
+                _window = IntPtr.Zero;
                 Win32.PostQuitMessage(0);
                 return IntPtr.Zero;
         }
@@ -317,15 +310,16 @@ internal sealed class ClipboardOffer : IPasteOffer
     private Task<T> OnThread<T>(Func<T> action, T failed)
     {
         var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (_closed || _window == IntPtr.Zero)
-        {
-            done.TrySetResult(failed);
-            return done.Task;
-        }
         lock (_work)
         {
-            _work.Enqueue(() =>
+            // Post while holding the queue lock. The owner cannot dequeue before
+            // registration, and a failed post never schedules a clipboard operation.
+            if (_closed || _window == IntPtr.Zero ||
+                !Win32.PostMessageW(_window, Win32.WM_APP_RUN, IntPtr.Zero, IntPtr.Zero))
+                return Task.FromResult(failed);
+            _work.Enqueue(run =>
             {
+                if (!run) { done.TrySetResult(failed); return; }
                 try
                 {
                     Win32.InOwnReplace = true;
@@ -336,29 +330,40 @@ internal sealed class ClipboardOffer : IPasteOffer
                     Logger.Warn($"Paste offer step failed: {ex.GetType().Name} 0x{ex.HResult:X8}");
                     done.TrySetResult(failed);
                 }
-                finally
-                {
-                    Win32.InOwnReplace = false;
-                }
+                finally { Win32.InOwnReplace = false; }
             });
-        }
-        if (!Win32.PostMessageW(_window, Win32.WM_APP_RUN, IntPtr.Zero, IntPtr.Zero))
-        {
-            // The window is gone: run whatever is queued here instead.
-            lock (_work)
-            {
-                while (_work.Count > 0) _work.Dequeue()();
-            }
         }
         return done.Task;
     }
 
-    private void WithdrawOffer()
+    // Keep the owner alive while a reader holds the clipboard. Closing a
+    // delayed promise before restoring the original can leave it empty.
+    private bool CloseWhenSafe()
     {
-        if (!Win32.EmptyClipboard()) return;
-        _promised = false;
-        if (_previous != null && (!PutPrivacyMarkers() || !PutText(_previous)))
-            Logger.Warn("Could not restore clipboard after withdrawing a paste offer");
+        if (!TryWithdraw()) return false;
+        Win32.DestroyWindow(_window);
+        return true;
+    }
+
+    private bool TryWithdraw()
+    {
+        if (!_withdrawOnClose || _replacedBySomeoneElse || Win32.GetClipboardOwner() != _window) return true;
+        if (!Win32.OpenClipboard(_window)) return false;
+        try
+        {
+            if (_replacedBySomeoneElse || Win32.GetClipboardOwner() != _window) return true;
+            Win32.InOwnReplace = true;
+            if (!Win32.EmptyClipboard()) return false;
+            _promised = false;
+            if (_previous != null && (!PutPrivacyMarkers() || !PutText(_previous))) return false;
+            _withdrawOnClose = false;
+            return true;
+        }
+        finally
+        {
+            Win32.InOwnReplace = false;
+            Win32.CloseClipboard();
+        }
     }
 
     private bool OpenClipboardWithRetry()
@@ -411,6 +416,7 @@ internal sealed class ClipboardOffer : IPasteOffer
         public const uint CF_UNICODETEXT = 13;
         public const uint WM_DESTROY = 0x0002;
         public const uint WM_CLOSE = 0x0010;
+        public const uint WM_TIMER = 0x0113;
         public const uint WM_RENDERFORMAT = 0x0305;
         public const uint WM_RENDERALLFORMATS = 0x0306;
         public const uint WM_DESTROYCLIPBOARD = 0x0307;
@@ -457,6 +463,12 @@ internal sealed class ClipboardOffer : IPasteOffer
         {
             if (window == IntPtr.Zero) return;
             lock (Sync) Offers.Remove(window);
+        }
+
+        public static Task PendingWithdrawals()
+        {
+            lock (Sync)
+                return Task.WhenAll(Offers.Values.Where(offer => offer._closed).Select(offer => offer._finished.Task));
         }
 
         private static IntPtr Dispatch(IntPtr window, uint message, IntPtr wParam, IntPtr lParam)
@@ -547,6 +559,9 @@ internal sealed class ClipboardOffer : IPasteOffer
 
         [DllImport("user32.dll")]
         public static extern void PostQuitMessage(int exitCode);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern nuint SetTimer(IntPtr window, nuint id, uint milliseconds, IntPtr callback);
 
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]

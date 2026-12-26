@@ -28,7 +28,7 @@ WinDictate Restricted Pilot {{VERSION}}, commit `{{COMMIT_SHORT}}`. Each control
 | Audio buffers overwritten | Buffers zeroed after recognition or discard | Unit tests `Audio_IsOverwritten_OnceItHasBeenTranscribed`, `…WhenADictationIsCancelled`, `MicrophoneUnplugged_…` |
 | No dictated text in logs | Only counts, durations, types and codes are logged | Unit test `NothingDictated_IsWrittenToDisk_NorToTheLog`; UAT L-1 |
 | Limit clipboard retention | Attempt restoration after paste and cleanup after two minutes or at normal exit. Request exclusion from history and cloud sync | Unit tests in `TextInserterTests` and `DictationControllerTests`; Windows tests `Clipboard_RoundTripsWithPrivacyMarkers_OnImmediateAndDelayedWrites` (marker names and values) and `TextWaitingOnTheClipboard_…`; UAT C-1 to C-5 |
-| Preserve existing content during normal delivery | Restore plain text and type over rich content. Failed delivery can still replace rich content during recovery | Unit tests `PictureOnTheClipboard_…`, `FormattedTextOnTheClipboard_…`; Windows test `APictureOnTheClipboard_SurvivesADictation`; UAT C-2 |
+| Preserve existing content during normal delivery | Restore plain text when possible. Type when the clipboard contains other formats. Require an explicit copy to replace them | Unit tests `BlockedTypingPreservesAllFormats`, `AutomaticRecoveryLeavesAPictureAlone_ExplicitCopyStillExpires`; Windows test `APictureOnTheClipboard_SurvivesADictation`; UAT C-2 |
 | Reduce wrong pastes | Recheck focus and ownership before sending. A delayed read or busy clipboard can prevent confirmation. Check the destination before manual recovery | Unit tests `TheUsersClipboard_ComesBackOnlyAfterThePasteHasTakenTheText`, `APasteThatNothingReads_…`; Windows tests `PastingAcrossProcesses_ReachesTheOwnedEditorAndRestoresTheClipboard` (owned editor) and `PastingWhereThereIsNoTextField_…`; UAT C-6, C-8 |
 | Protect a newer copy | Conditional writes check the clipboard sequence or owner while open. A simultaneous copy can still race keystroke dispatch | Unit tests `SomethingCopiedBeforeThePasteReadTheText_IsLeftAlone`, `SomethingCopiedJustAsADictationIsPasted_…`; Windows test `SomethingCopiedDuringAPaste_IsNeverOverwritten` |
 
@@ -37,9 +37,9 @@ WinDictate Restricted Pilot {{VERSION}}, commit `{{COMMIT_SHORT}}`. Each control
 | Control | Enforcement | Verification |
 |---|---|---|
 | Target recorded at hotkey-down | Foreground window and focused control | Unit and Windows tests `ADictationStartedInOneWindow_IsNotInsertedIntoAnother` |
-| Verified before inserting | Focus moved: the text goes to the clipboard with a notice; nothing is typed into the new window | Unit tests `FocusMovedToAnotherWindow_…`, `FocusMovedToAnotherField_…`; UAT F-1, F-2 |
-| Target shown while recording | The indicator names the target application (never the window title) | Windows test `ThePill_NamesTheTargetApplication`; UAT I-2 |
-| Lock, sleep, secure desktop | The session is cancelled and its audio discarded; dictations finished before a lock go to the clipboard instead of being typed after unlock | Unit tests `WorkstationLockedAfterADictation_…`, `KeysLost_DiscardsTheAudio_WithANotice`; UAT S-1, S-2 |
+| Verified before inserting | After a detected focus change, automatic delivery stops. The notice offers recovery when possible | Unit tests `FocusMovedToAnotherWindow_…`, `FocusMovedToAnotherField_…`; UAT F-1, F-2 |
+| Target shown while recording | The glass pill shows the application name when available. Neither style shows the window title | Windows test `ThePill_NamesTheTargetApplication`; UAT I-2 |
+| Lock, sleep, secure desktop | The session is cancelled and its audio discarded; dictations finished before a lock go to recovery instead of being typed after unlock | Unit tests `WorkstationLockedAfterADictation_…`, `KeysLost_DiscardsTheAudio_WithANotice`; UAT S-1, S-2 |
 | No blind typing during key presses | Insertion waits until no modifier key is held (then the clipboard after 4 s) | Unit tests `NothingIsInserted_WhileModifierKeysAreHeld`, `ModifiersHeldTooLong_…` |
 
 ## 5. Recording only when the user starts it

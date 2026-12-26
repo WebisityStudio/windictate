@@ -6,6 +6,15 @@ Restricted pilot build using **NVIDIA {{MODEL_DISPLAY_NAME}}** on **Microsoft ON
 
 ### Changed in 0.3.3
 
+- Track clipboard writes after Windows publishes the final text formats. Withdraw abandoned offers when a busy reader lets go and preserve the original copy on retries.
+- Warn about partial typing. Respect short hands-free recordings and handle duplicate microphone names in the settings test.
+- Handle exit requests during the first-run notice, report failed saves and preserve unreadable settings.
+- Verify installation ownership and process paths before upgrades and removal. Keep existing user data by default.
+- Isolate release outputs, verify model downloads before caching and reserve pilot packages for the pilot workflow.
+
+- **Capture and recovery.** A device that opens without delivering its first buffer times out after five seconds. Automatic recovery preserves pictures, files and formatted copies. Choose **Copy last dictation** to replace them explicitly.
+- **Safer upgrades and removal.** A matching install receipt is required for automatic replacement. Review older installations manually. Uninstall keeps settings and logs by default and leaves managed startup entries alone.
+
 - **No third-party audio library**: the microphone is now read through Windows' own waveIn API (`winmm.dll`), and NAudio is no longer included. Buffers are handed on strictly in the order they were filled, the ring holds about 240 ms instead of 90 ms so a busy processor does not lose audio, the last part-filled buffer is kept, and all capture memory is overwritten after use.
 - **Optional hands-free mode** (Settings > Advanced, off by default): tap the shortcut to start, tap again to stop, up to 5 minutes. The indicator stays on screen while the microphone is on; the pill also says "Ctrl+Alt to stop", and the Edge glow stays wordless. Holding the shortcut works as before.
 - **Words no longer lost in tidying**: ERM, ER and UM (capitals) and "err" are not treated as hesitation; "had had", "that that" and "IT it" are left alone.
@@ -58,7 +67,7 @@ Restricted pilot build using **NVIDIA {{MODEL_DISPLAY_NAME}}** on **Microsoft ON
 - **Paste confirmed before the clipboard is put back**: the dictation is offered with Windows' delayed rendering, and the user's clipboard comes back only after the application has read it, so a busy application never pastes the user's earlier clipboard instead. A paste that nothing reads (no text field under the cursor) keeps the dictation on the clipboard with a "check it arrived" notice.
 - **AltGr no longer opens the microphone**: the Ctrl key event Windows adds to AltGr is ignored, so typing € and other AltGr characters is not Ctrl+Alt.
 - **Copy last dictation** (tray menu, for 2 minutes, memory only) for a dictation that went somewhere unintended.
-- **Target application shown** in the indicator while recording (application name only, never the window title).
+- **Glass pill** shows the target application name when available. The edge glow omits the name.
 - **Lost microphone handling**: an unplugged or silent device ends the recording at once with a notice; its audio is discarded.
 - **Audio buffers overwritten** after use.
 - **`WinDictate.exe --exit`** to close a running copy cleanly (for scripts); the tray item is now called **Exit**.

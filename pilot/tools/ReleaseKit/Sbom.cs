@@ -14,6 +14,7 @@ public sealed class Component
     public required string Supplier { get; init; }
     public required string SourceUrl { get; init; }
     public required string Licence { get; init; }
+    public bool IsLicenceExpression { get; init; }
     public required string Purpose { get; init; }
     public string Type { get; init; } = "library";        // CycloneDX: application, library, framework, machine-learning-model
     public bool Shipped { get; init; } = true;              // false: build-only, or a prerequisite installed separately
@@ -110,7 +111,8 @@ public static class Sbom
             Component? c =
                 file.Equals("models/nemo128.onnx", StringComparison.Ordinal) ? preprocessor :
                 file.StartsWith("models/", StringComparison.Ordinal) ? parakeetWeights :
-                name.StartsWith("WinDictate.", StringComparison.Ordinal) || name is "LICENSE.txt" or "THIRD-PARTY-NOTICES.txt" ? app :
+                file is "WinDictate.exe" or "WinDictate.dll" or "WinDictate.deps.json" or "WinDictate.runtimeconfig.json"
+                    or "LICENSE.txt" or "THIRD-PARTY-NOTICES.txt" ? app :
                 owner.GetValueOrDefault(name);
             if (c == null) unassigned.Add(file);
             else c.Files.Add(file);
@@ -146,7 +148,7 @@ public static class Sbom
             {
                 Name = p.Name, Version = p.Version, Supplier = p.Supplier, SourceUrl = p.SourceUrl, Licence = p.Licence, Purl = p.Purl,
                 Purpose = "Unit and Windows smoke tests; never shipped", Shipped = false, Scope = "Build-only (tests)",
-                PackageSha512 = p.PackageSha512
+                PackageSha512 = p.PackageSha512, IsLicenceExpression = p.IsLicenceExpression
             };
         }
 
@@ -174,21 +176,27 @@ public static class Sbom
     {
         string folder = Path.Combine(packagesRoot, id.ToLowerInvariant(), version.ToLowerInvariant());
         string nuspecPath = Path.Combine(folder, id.ToLowerInvariant() + ".nuspec");
-        string licence = "UNKNOWN", url = $"https://www.nuget.org/packages/{id}/{version}", supplier = "UNKNOWN", description = "";
-        if (File.Exists(nuspecPath))
+        if (!File.Exists(nuspecPath))
+            throw new ReleaseException($"Package {id} {version} is missing its .nuspec in the NuGet cache.");
+        XDocument nuspec;
+        try { nuspec = XDocument.Load(nuspecPath); }
+        catch (System.Xml.XmlException)
         {
-            XDocument nuspec = XDocument.Load(nuspecPath);
-            XElement? meta = nuspec.Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "metadata");
-            string? Get(string name) => meta?.Elements().FirstOrDefault(e => e.Name.LocalName == name)?.Value.Trim();
-            XElement? licenceElement = meta?.Elements().FirstOrDefault(e => e.Name.LocalName == "license");
-            licence = ResolveLicence(id, version, folder, licenceElement);
-            XElement? repo = meta?.Elements().FirstOrDefault(e => e.Name.LocalName == "repository");
-            url = repo?.Attribute("url")?.Value is { Length: > 0 } repoUrl
-                ? repoUrl + (repo.Attribute("commit")?.Value is { Length: > 0 } c ? $" (commit {c})" : "")
-                : Get("projectUrl") ?? url;
-            supplier = Get("authors") ?? supplier;
-            description = Get("description") ?? "";
+            throw new ReleaseException($"Package {id} {version} has invalid .nuspec XML.");
         }
+        XElement? meta = nuspec.Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "metadata");
+        XElement? Get(string name) => meta?.Elements().FirstOrDefault(e => e.Name.LocalName == name);
+        var licences = meta?.Elements().Where(e => e.Name.LocalName == "license").ToArray() ?? [];
+        if (licences.Length > 1 || licences.Any(licence => licence.HasElements))
+            throw new ReleaseException($"Package {id} {version} has ambiguous <license> metadata in its .nuspec.");
+        XElement? licenceElement = licences.SingleOrDefault();
+        string licence = ResolveLicence(id, version, folder, licenceElement);
+        XElement? repo = Get("repository");
+        string url = repo?.Attribute("url")?.Value is { Length: > 0 } repoUrl
+            ? repoUrl + (repo.Attribute("commit")?.Value is { Length: > 0 } c ? $" (commit {c})" : "")
+            : Get("projectUrl")?.Value.Trim() ?? $"https://www.nuget.org/packages/{id}/{version}";
+        string supplier = Get("authors")?.Value.Trim() ?? "UNKNOWN";
+        string description = Get("description")?.Value.Trim() ?? "";
         string? sha512 = null;
         string shaFile = Path.Combine(folder, $"{id.ToLowerInvariant()}.{version.ToLowerInvariant()}.nupkg.sha512");
         string? base64 = library?.TryGetProperty("sha512", out var s) == true ? s.GetString()?.Replace("sha512-", "") : null;
@@ -198,6 +206,7 @@ public static class Sbom
         return new Component
         {
             Name = id, Version = version, Supplier = supplier, SourceUrl = url, Licence = licence,
+            IsLicenceExpression = string.Equals(licenceElement?.Attribute("type")?.Value.Trim(), "expression", StringComparison.OrdinalIgnoreCase),
             Purpose = PurposeOf(id, description), Purl = $"pkg:nuget/{id}@{version}", PackageSha512 = sha512,
             Shipped = scope == "Runtime", Scope = scope
         };
@@ -219,7 +228,10 @@ public static class Sbom
 
         if (string.Equals(type, "file", StringComparison.OrdinalIgnoreCase))
         {
-            string licencePath = Path.Combine(packageFolder, value.Replace('/', Path.DirectorySeparatorChar));
+            string relative = value.Replace('\\', '/');
+            if (relative.StartsWith('/') || relative.Contains(':') || relative.Split('/').Contains(".."))
+                throw new ReleaseException($"Package {id} {version} must reference a licence file inside its package.");
+            string licencePath = Path.Combine(packageFolder, relative);
             if (!File.Exists(licencePath))
                 throw new ReleaseException($"Package {id} {version} references licence file '{value}', which was not found in the NuGet cache.");
 
@@ -251,7 +263,6 @@ public static class Sbom
         "Microsoft.ML.OnnxRuntime" => "Native Microsoft ONNX Runtime CPU inference engine for win-x64 (onnxruntime.dll, telemetry disabled)",
         "Microsoft.ML.OnnxRuntime.Managed" => "Managed .NET bindings to Microsoft ONNX Runtime",
         "System.Numerics.Tensors" => "Tensor primitives required by Microsoft.ML.OnnxRuntime.Managed",
-        "System.Memory" => "Span/Memory compatibility package referenced by Microsoft.ML.OnnxRuntime.Managed (built into .NET 10, no file shipped)",
         _ => description.Length > 140 ? description[..137] + "..." : description
     };
 
@@ -338,16 +349,13 @@ public static class Sbom
             ["description"] = c.Purpose,
             ["scope"] = c.Shipped ? "required" : "excluded"
         };
-        o["licenses"] = c.Licence switch
+        o["licenses"] = new JsonArray(c.Licence switch
         {
-            var l when l.StartsWith("MIT", StringComparison.Ordinal) =>
-                new JsonArray(new JsonObject { ["license"] = new JsonObject { ["id"] = "MIT" } }),
-            "CC-BY-4.0" =>
-                new JsonArray(new JsonObject { ["license"] = new JsonObject { ["id"] = "CC-BY-4.0" } }),
-            "Apache-2.0" =>
-                new JsonArray(new JsonObject { ["license"] = new JsonObject { ["id"] = "Apache-2.0" } }),
-            _ => new JsonArray(new JsonObject { ["license"] = new JsonObject { ["name"] = c.Licence } })
-        };
+            "MIT" or "CC-BY-4.0" or "Apache-2.0" or "BSD-2-Clause" or "BSD-3-Clause" =>
+                new JsonObject { ["license"] = new JsonObject { ["id"] = c.Licence } },
+            _ when c.IsLicenceExpression => new JsonObject { ["expression"] = c.Licence },
+            _ => new JsonObject { ["license"] = new JsonObject { ["name"] = c.Licence } }
+        });
         if (c.Purl != null) o["purl"] = c.Purl;
         var hashes = new JsonArray();
         if (c.PackageSha512 != null) hashes.Add(new JsonObject { ["alg"] = "SHA-512", ["content"] = c.PackageSha512 });

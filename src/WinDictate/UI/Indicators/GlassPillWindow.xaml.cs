@@ -91,6 +91,17 @@ public partial class GlassPillWindow : Window, IDictationIndicator
         Enter(fresh);
     }
 
+    public void UpdateListeningHint(IntPtr targetWindow, string hint, bool endingSoon)
+    {
+        if (_disposed) return;
+        if (_phase != Phase.Listening || !IsVisible)
+        {
+            ShowListening(targetWindow, hint, endingSoon);
+            return;
+        }
+        Morph(ListeningWidth(TargetShown, hint), animate: true);
+    }
+
     /// <summary>Names the target application (and any hint) beside the waveform, widening the capsule to fit.</summary>
     private double ListeningWidth(string target, string hint)
     {
@@ -144,10 +155,13 @@ public partial class GlassPillWindow : Window, IDictationIndicator
         HideAfter(900);
     }
 
-    public void ShowNotice(string text, NoticeKind kind, int holdMilliseconds = 2000)
+    public void ShowNotice(string text, NoticeKind kind, int holdMilliseconds = 2000) =>
+        ShowNotice(text, kind, holdMilliseconds, null);
+
+    internal void ShowNotice(string text, NoticeKind kind, int holdMilliseconds, IntPtr? targetWindow)
     {
         if (_disposed) return;
-        bool fresh = Prepare();
+        bool fresh = Prepare(targetWindow);
         _phase = Phase.Notice;
         StopRendering();
         StopDots();
@@ -189,7 +203,7 @@ public partial class GlassPillWindow : Window, IDictationIndicator
     // ----- Showing and hiding -----
 
     /// <returns>true when the capsule was not on screen and has to make an entrance.</returns>
-    private bool Prepare(IntPtr targetWindow = default)
+    private bool Prepare(IntPtr? targetWindow = null)
     {
         _generation++;
         _autoHide.Stop();
@@ -200,9 +214,10 @@ public partial class GlassPillWindow : Window, IDictationIndicator
         {
             Motion.Set(Root, OpacityProperty, 0);
             if (!IsVisible) Show();
-            // Only placed when it appears, so it never jumps between monitors mid-dictation.
-            OverlayPositioner.PlaceBottomCentre(this, targetWindow);
         }
+        // A new recording can arrive during the previous result's fade. Zero means use the foreground.
+        if (fresh || targetWindow.HasValue)
+            OverlayPositioner.PlaceBottomCentre(this, targetWindow.GetValueOrDefault());
         return fresh;
     }
 

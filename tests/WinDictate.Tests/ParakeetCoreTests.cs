@@ -120,7 +120,9 @@ public sealed class ParakeetCoreTests
 
     [Theory]
     [InlineData("Um, please send the report.", "Please send the report.")]
-    [InlineData("We, uh, need to review the the numbers.", "We, need to review the numbers.")]
+    [InlineData("We, uh, need to review the the numbers.", "We need to review the numbers.")]
+    [InlineData("Um, we should, uh, send the invoice today.", "We should send the invoice today.")]
+    [InlineData("Please, send £1,500 to, um, Alex.", "Please, send £1,500 to Alex.")]
     [InlineData("Please send the quarterly report, erm.", "Please send the quarterly report.")]
     [InlineData("Well, so we should check this.", "Well, so we should check this.")] // real English words stay untouched
     [InlineData("It is warm in summer.", "It is warm in summer.")] // "um" inside "summer" stays untouched
@@ -150,7 +152,7 @@ public sealed class ParakeetCoreTests
     [Theory]
     [InlineData("That is done. Um, we should move on.", "That is done. We should move on.")]
     [InlineData("That is done. Um.", "That is done.")]
-    [InlineData("Er, I I think the the ERM team, erm, agreed.", "I think the ERM team, agreed.")]
+    [InlineData("Er, I I think the the ERM team, erm, agreed.", "I think the ERM team agreed.")]
     public void Tidy_StillRemovesHesitation_AroundSentencesAndAbbreviations(string raw, string expected) =>
         Assert.Equal(expected, TranscriptText.Tidy(raw));
 

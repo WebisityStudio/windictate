@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Windows.Interop;
 using System.Windows.Threading;
 
 namespace WinDictate.UI.Indicators;
@@ -37,11 +38,23 @@ internal sealed class EdgeGlowIndicator : IDictationIndicator
 
     public void ShowListening(IntPtr targetWindow, string hint = "", bool endingSoon = false)
     {
+        _glow.ShowListening(targetWindow);
+        ShowWarning(hint, endingSoon);
+    }
+
+    public void UpdateListeningHint(IntPtr targetWindow, string hint, bool endingSoon)
+    {
+        if (!_glow.IsVisible) _glow.ShowListening(targetWindow);
+        ShowWarning(hint, endingSoon);
+    }
+
+    private void ShowWarning(string hint, bool endingSoon)
+    {
         // People choose the glow to keep the pill off their work, so hands-free shows no
         // words either. The glow itself stays lit for as long as the microphone is on.
-        if (endingSoon) _words.ShowNotice(hint, NoticeKind.Info, EndingSoonMs);
+        if (endingSoon)
+            _words.ShowNotice(hint, NoticeKind.Info, EndingSoonMs, new WindowInteropHelper(_glow).Handle);
         else _words.HideNow();
-        _glow.ShowListening(targetWindow);
     }
 
     public void SetLevel(float peak) => _glow.SetLevel(peak);

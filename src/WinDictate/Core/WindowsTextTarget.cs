@@ -11,6 +11,8 @@ namespace WinDictate.Core;
 /// </summary>
 internal sealed class WindowsTextTarget : ITextTarget
 {
+    public Task<bool> WaitForWithdrawalsAsync() => ClipboardOffer.WaitForWithdrawalsAsync();
+
     public Task<IPasteOffer?> OfferForPasteAsync(string text) => ClipboardOffer.OpenAsync(text);
 
     public Task<IPasteOffer?> OfferForPasteAsync(string text, long expected, string? previous) =>

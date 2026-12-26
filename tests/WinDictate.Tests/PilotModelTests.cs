@@ -175,4 +175,16 @@ public sealed class PilotModelTests : IDisposable
         string longPath = @"\\?\C:\" + new string('a', 260) + @"\encoder-model.int8.onnx";
         Assert.Equal(longPath, PilotModel.NormalizeWindowsFinalPath(longPath));
     }
+
+    [Theory]
+    [InlineData(259)]
+    [InlineData(260)]
+    public void NormalizeWindowsFinalPath_UncUsesLengthOfOrdinaryPath(int length)
+    {
+        const string prefix = @"\\server\share\models\";
+        const string suffix = @"\encoder-model.int8.onnx";
+        string ordinary = prefix + new string('a', length - prefix.Length - suffix.Length) + suffix;
+        string extended = @"\\?\UNC\" + ordinary[2..];
+        Assert.Equal(length < 260 ? ordinary : extended, PilotModel.NormalizeWindowsFinalPath(extended));
+    }
 }

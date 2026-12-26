@@ -134,6 +134,51 @@ public class IndicatorSmokeTests
         }
     });
 
+    [DesktopTheory]
+    [InlineData(IndicatorStyle.Pill)]
+    [InlineData(IndicatorStyle.Glow)]
+    public void BackToBackRecordings_MoveToTheNewTarget_ButHintsStayPut(IndicatorStyle style) => Ui.Run(() =>
+    {
+        using var indicator = IndicatorFactory.Create(style);
+        Window overlay = indicator is EdgeGlowIndicator edge ? edge.Glow : Assert.IsType<GlassPillWindow>(indicator);
+        var target = new Window { Width = 128, Height = 100, ShowActivated = false, ShowInTaskbar = false };
+        try
+        {
+            target.Show();
+            IntPtr targetHandle = new WindowInteropHelper(target).Handle;
+            indicator.ShowListening(targetHandle);
+            Ui.Pump(200);
+            IntPtr overlayHandle = new WindowInteropHelper(overlay).Handle;
+            AssertIsQuietOverlay(overlay);
+
+            // On one-screen CI, offset the old confirmation to test that placement
+            // really runs again. On a multi-monitor machine move the target as well.
+            var first = Screen.FromHandle(targetHandle);
+            var second = Screen.AllScreens.FirstOrDefault(s => s.DeviceName != first.DeviceName) ?? first;
+            Move(targetHandle, second.WorkingArea.Left + 20, second.WorkingArea.Top + 20);
+            indicator.ShowDone();
+            Move(overlayHandle, first.WorkingArea.Left + 20, first.WorkingArea.Top + 20);
+            Assert.True(overlay.IsVisible);
+            indicator.ShowListening(targetHandle);
+            Ui.Pump(200);
+            Assert.Equal(Screen.FromHandle(targetHandle).DeviceName, Screen.FromHandle(overlayHandle).DeviceName);
+            AssertIsQuietOverlay(overlay);
+
+            Move(targetHandle, first.WorkingArea.Left + 20, first.WorkingArea.Top + 20);
+            Move(overlayHandle, second.WorkingArea.Left + 42, second.WorkingArea.Top + 50);
+            Assert.True(Win32.GetWindowRect(overlayHandle, out var before));
+            indicator.UpdateListeningHint(targetHandle, "Ctrl+Alt to stop", endingSoon: false);
+            Ui.Pump(100);
+            Assert.True(Win32.GetWindowRect(overlayHandle, out var after));
+            Assert.Equal((before.Left, before.Top), (after.Left, after.Top));
+        }
+        finally { target.Close(); }
+
+        static void Move(IntPtr window, int x, int y) =>
+            Assert.True(IndicatorNative.SetWindowPos(window, IntPtr.Zero, x, y, 0, 0,
+                IndicatorNative.SWP_NOSIZE | IndicatorNative.SWP_NOZORDER | IndicatorNative.SWP_NOACTIVATE));
+    });
+
     /// <summary>Nobody is holding a key, so the pill says how to stop for as long as it records.</summary>
     [DesktopFact]
     public void HandsFree_ThePillSaysHowToStop() => Ui.Run(() =>
@@ -150,7 +195,7 @@ public class IndicatorSmokeTests
                 Assert.Equal("", pill.HintShown);
                 foreach (string hint in new[] { "Ctrl+Alt to stop", "Stops in 30 seconds" })
                 {
-                    pill.ShowListening(IntPtr.Zero, hint);
+                    pill.UpdateListeningHint(IntPtr.Zero, hint, endingSoon: hint.StartsWith("Stops"));
                     Ui.Speak(pill.SetLevel, 2600); // longer than an ordinary notice lasts
                     Assert.True(pill.IsVisible, "the words must stay while the microphone is on");
                     Assert.Equal(hint, pill.HintShown);
@@ -190,7 +235,7 @@ public class IndicatorSmokeTests
             try
             {
                 indicator.ShowListening(IntPtr.Zero);
-                indicator.ShowListening(IntPtr.Zero, "Ctrl+Alt to stop");
+                indicator.UpdateListeningHint(IntPtr.Zero, "Ctrl+Alt to stop", endingSoon: false);
                 Ui.Speak(indicator.SetLevel, 600);
                 indicator.SetLevel(0);
                 Ui.Pump(2500); // a long pause in speaking
@@ -200,7 +245,7 @@ public class IndicatorSmokeTests
                 Assert.True(Ui.Capture(indicator.Glow, $"handsfree-glow-{look.Name}-silent", look.Backdrop) > 200, "the glow must be visible in silence");
                 AssertComesBackWhenMinimised(indicator.Glow);
 
-                indicator.ShowListening(IntPtr.Zero, "Stops in 30 seconds", endingSoon: true);
+                indicator.UpdateListeningHint(IntPtr.Zero, "Stops in 30 seconds", endingSoon: true);
                 Ui.Speak(indicator.SetLevel, 600);
                 Assert.True(indicator.Words.IsVisible, "the time limit must not come as a surprise");
                 Assert.True(indicator.Glow.IsVisible);

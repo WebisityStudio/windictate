@@ -10,13 +10,35 @@ public class MicrophoneSelectorTests
     private const string DockMic = "Microphone (USB Audio Device)";
 
     [Fact]
-    public void SettingsTest_RequiresSameUniqueDeviceAtSelectedIndex()
+    public void SettingsTest_RequiresSameNameAtSelectedIndex()
     {
         Assert.True(MicrophoneSelector.MatchesSelection(Headset, 1, [Laptop, Headset]));
         Assert.False(MicrophoneSelector.MatchesSelection(Headset, 1, [Headset, Laptop]));
         Assert.False(MicrophoneSelector.MatchesSelection(Headset, 1, [Laptop]));
-        Assert.False(MicrophoneSelector.MatchesSelection(Headset, 1, [Headset.ToLowerInvariant(), Headset]));
         Assert.False(MicrophoneSelector.MatchesSelection("", 0, [""]));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void SettingsTest_TruncatedNamesUseTheSelectedIndex(int index)
+    {
+        const string sameName = "Microphone (Steam Streaming Mic";
+        string[] devices = [sameName, sameName, Laptop];
+        Assert.Equal(31, sameName.Length);
+        Assert.Equal(index, MicrophoneSelector.Resolve(sameName, index, devices));
+        Assert.True(MicrophoneSelector.MatchesSelection(sameName, index, devices));
+        Assert.True(MicrophoneSelector.MatchesSelection(sameName, index, devices, devices.ToArray()));
+    }
+
+    [Fact]
+    public void SettingsTest_RejectsAnAmbiguousChangeAfterSelectingAMicrophone()
+    {
+        string[] selected = [Headset, Headset, Laptop];
+        Assert.False(MicrophoneSelector.MatchesSelection(Headset, 0, [Headset, Laptop], selected));
+        Assert.False(MicrophoneSelector.MatchesSelection(Headset, 0, [Headset, Laptop, Headset], selected));
+        Assert.False(MicrophoneSelector.MatchesSelection(Headset, 0, [Headset, Headset, Headset], selected));
+        Assert.True(MicrophoneSelector.MatchesSelection(Headset, 0, [Headset, Headset, Laptop, DockMic], selected));
     }
 
     [Fact]

@@ -1,93 +1,53 @@
 <#
 .SYNOPSIS
-    Removes WinDictate Restricted Pilot completely.
+    Removes a verified WinDictate Restricted Pilot installation.
 
 .DESCRIPTION
-    1. Asks a running WinDictate to exit (WinDictate.exe --exit), and stops it
-       if it has not exited within 10 seconds.
-    2. Removes the program folder (program, libraries and speech model).
-    3. Removes the Start Menu shortcut.
-    4. Removes start-up entries for WinDictate if any exist (this build never
-       creates one, but a deployment package or an earlier build might have).
-    5. Removes the user's settings and log (%LOCALAPPDATA%\WinDictate), unless
-       -KeepUserData is given. WinDictate never writes audio or transcripts, so
-       there is no dictated content to remove.
-
-    Use the same -AllUsers / -Destination as for the install.
-
-.EXAMPLE
-    .\Uninstall-WinDictate.ps1
-.EXAMPLE
-    .\Uninstall-WinDictate.ps1 -AllUsers
+    Exit the tray app first. Keep Pilot-Install.ps1 beside this script.
+    Match the install's -AllUsers and -Destination options. Per-user settings
+    and logs are shared across copies and kept unless -RemoveUserData is given.
+    Deployment-managed startup entries are left to the deployment owner.
 #>
 [CmdletBinding()]
 param(
     [switch] $AllUsers,
-    [string] $Destination,
-    [switch] $KeepUserData
+    [ValidateNotNullOrEmpty()] [string] $Destination,
+    [switch] $KeepUserData,
+    [switch] $RemoveUserData
 )
 
 $ErrorActionPreference = 'Stop'
-$productName = 'WinDictate Restricted Pilot'
-if (-not $Destination) {
-    $Destination = if ($AllUsers) { Join-Path $env:ProgramFiles $productName }
-                   else { Join-Path $env:LOCALAPPDATA "Programs\$productName" }
+. (Join-Path $PSScriptRoot 'Pilot-Install.ps1')
+if ($RemoveUserData -and $KeepUserData) { throw 'Choose either -KeepUserData or -RemoveUserData.' }
+$Destination = Get-PilotDestination $Destination
+if (-not (Test-Path -LiteralPath $Destination)) {
+    Write-Output "$productName was not installed for this scope; nothing to remove."
+    return
 }
+
+$before = Confirm-PilotFolder $Destination
 $exe = Join-Path $Destination 'WinDictate.exe'
-$removed = New-Object System.Collections.Generic.List[string]
-
-# 1. Exit the running copy.
-if (Test-Path -LiteralPath $exe) {
-    $exit = Start-Process -FilePath $exe -ArgumentList '--exit' -PassThru -Wait -WindowStyle Hidden
-    if ($exit.ExitCode -ne 0) {
-        Get-Process -Name 'WinDictate' -ErrorAction SilentlyContinue |
-            Where-Object { $_.Path -eq $exe } |
-            Stop-Process -Force
-    }
+if (Test-PilotRunning $exe) {
+    throw 'Exit WinDictate in all sessions using this installation before uninstalling.'
 }
 
-# 2. Program folder.
-if (Test-Path -LiteralPath $Destination) {
-    Remove-Item -LiteralPath $Destination -Recurse -Force
-    $removed.Add("program folder $Destination")
+$link = Get-PilotShortcut
+if ($RemoveUserData) {
+    $data = Join-Path $env:LOCALAPPDATA 'WinDictate'
+    $files = @(Get-PilotDataFiles $data)
+}
+Remove-PilotFolder $Destination $before.Receipt
+Write-Output "Removed program folder $Destination"
+if (Test-Path -LiteralPath $link.FullName) {
+    # A large model can take time to verify. Re-read the shortcut before deleting it.
+    if ((Test-PilotShortcut $link) -and (Test-PilotShortcut (Get-PilotShortcut))) {
+        [IO.File]::Delete($link.FullName)
+        Write-Output "Removed Start Menu shortcut $($link.FullName)"
+    } else { Write-Warning 'Kept a Start Menu shortcut with a different target or arguments.' }
 }
 
-# 3. Start Menu shortcut.
-$programs = if ($AllUsers) { [Environment]::GetFolderPath('CommonPrograms') } else { [Environment]::GetFolderPath('Programs') }
-$shortcut = Join-Path $programs "$productName.lnk"
-if (Test-Path -LiteralPath $shortcut) {
-    Remove-Item -LiteralPath $shortcut -Force
-    $removed.Add("Start Menu shortcut $shortcut")
-}
-
-# 4. Start-up entries, if anything ever created one.
-foreach ($key in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run',
-                 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run') {
-    # Test-Path and the key's own list of values never raise an error when nothing is there.
-    if ((Test-Path -LiteralPath $key) -and ((Get-Item -LiteralPath $key).GetValueNames() -contains 'WinDictate')) {
-        Remove-ItemProperty -LiteralPath $key -Name 'WinDictate'
-        $removed.Add("start-up entry $key\WinDictate")
-    }
-}
-$startupShortcut = Join-Path ([Environment]::GetFolderPath('Startup')) "$productName.lnk"
-if (Test-Path -LiteralPath $startupShortcut) {
-    Remove-Item -LiteralPath $startupShortcut -Force
-    $removed.Add("start-up shortcut $startupShortcut")
-}
-
-# 5. Settings and log.
-$data = Join-Path $env:LOCALAPPDATA 'WinDictate'
-if (-not $KeepUserData -and (Test-Path -LiteralPath $data)) {
-    Remove-Item -LiteralPath $data -Recurse -Force
-    $removed.Add("settings and log $data")
-}
-
-if ($removed.Count -eq 0) { Write-Output "$productName was not installed for this scope; nothing to remove." }
-else { $removed | ForEach-Object { Write-Output "Removed $_" } }
-
-# Confirm nothing is left behind.
-$mustBeGone = @($Destination, $shortcut)
-if (-not $KeepUserData) { $mustBeGone += $data }
-$left = @($mustBeGone | Where-Object { Test-Path -LiteralPath $_ })
-if ($left.Count -gt 0) { throw "Still present after uninstall: $($left -join ', ')" }
-Write-Output 'Uninstall complete. No audio or transcript files exist to remove: WinDictate never writes them.'
+if ($RemoveUserData) {
+    Remove-PilotData $data $files
+    Write-Output 'Removed any known settings and log files for the current user.'
+} else { Write-Output 'Kept per-user settings and logs.' }
+Write-Output 'Uninstall complete. Remove any separately deployed startup entries through their deployment tool.'

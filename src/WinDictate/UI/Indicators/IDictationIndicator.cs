@@ -48,6 +48,10 @@ public interface IDictationIndicator : IDisposable
     /// </param>
     void ShowListening(IntPtr targetWindow, string hint = "", bool endingSoon = false);
 
+    /// <summary>Change the hint during the same recording, leaving its monitor and waveform alone.</summary>
+    void UpdateListeningHint(IntPtr targetWindow, string hint, bool endingSoon) =>
+        ShowListening(targetWindow, hint, endingSoon);
+
     /// <summary>Latest microphone peak, 0..1. Cheap; expected about 30 times a second.</summary>
     void SetLevel(float peak);
 

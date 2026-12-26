@@ -23,11 +23,13 @@ class PreflightTests(unittest.TestCase):
         self.hosts = self.home / "hosts"
         self.hosts.mkdir()
         self.exe = shutil.which("git")
+        self.assertIsNotNone(self.exe, "Git is required for the disposable checkout")
         env = patch.dict(
             os.environ,
             {
                 "HOME": str(self.home),
-                "PATH": str(self.hosts),
+                "USERPROFILE": str(self.home),
+                "PATH": os.pathsep.join((str(self.hosts), str(Path(self.exe).parent))),
                 "GIT_CONFIG_GLOBAL": os.devnull,
                 "GIT_CONFIG_NOSYSTEM": "1",
             },
@@ -165,8 +167,20 @@ class PreflightTests(unittest.TestCase):
         (self.root / "global.json").write_text('{"sdk":{"version":"../../outside"}}')
         (self.root / "Credentials.csproj").write_text("<Project/>")
         (self.root / "Broken.csproj").write_text("<Project>")
-        (self.root / "Link.csproj").symlink_to(self.root / "Credentials.csproj")
-        d, _ = self.check()
+        link = self.root / "Link.csproj"
+        try:
+            link.symlink_to(self.root / "Credentials.csproj")
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 1314:
+                raise
+            # Standard Windows accounts may lack Create symbolic links. Keep
+            # exercising the omission branch with a valid project at that path.
+            link.write_text("<Project/>")
+            original = Path.is_symlink
+            with patch.object(Path, "is_symlink", lambda p: p == link or original(p)):
+                d, _ = self.check()
+        else:
+            d, _ = self.check()
         self.assertEqual(d["dotnet"]["pin"], "invalid_or_unreadable")
         self.assertEqual(d["inventory"]["omitted_projects"], 3)
         self.assertEqual(d["projects"], [])
@@ -183,17 +197,24 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual([p["path"] for p in data["projects"]], ["Good.csproj"])
 
     def install_fake(self, folder, version):
-        binary = folder / "dotnet"
+        binary = folder / ("dotnet.exe" if os.name == "nt" else "dotnet")
         binary.parent.mkdir(parents=True, exist_ok=True)
         binary.write_text(
             "#!/bin/sh\necho ran > '$HOME/trap'\n".replace("$HOME", str(self.home))
         )
-        binary.chmod(0o700)
+        if os.name != "nt":
+            binary.chmod(0o700)
         library = folder / "sdk" / version / "dotnet.dll"
         library.parent.mkdir(parents=True)
         library.write_bytes(b"stub")
 
     def test_sdk_absent_wrong_and_cached_never_executed(self):
+        # A real SDK may share Git's bin directory. No checkout is needed here.
+        os.environ["PATH"] = str(self.hosts)
+        self.assertEqual(Path.home(), self.home)
+        run = patch.object(subprocess, "run", side_effect=AssertionError("executed SDK"))
+        run.start()
+        self.addCleanup(run.stop)
         (self.root / "global.json").write_text('{"sdk":{"version":"10.0.405"}}')
         self.assertFalse(self.check()[0]["dotnet"]["exact_present"])
         self.install_fake(self.home / ".dotnet", "10.0.404")

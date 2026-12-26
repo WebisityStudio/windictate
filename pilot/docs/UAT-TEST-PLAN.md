@@ -105,13 +105,18 @@ Tester: ______________________  Date: ____________  Laptop model and Windows bui
 | L-3 | No audio or history files | After a session of dictating, search the user profile and `%TEMP%` for files changed today ending in `.wav`, `.pcm`, `.tsv` | None created by WinDictate | |
 | N-1 | No network activity | Resource Monitor > Network: watch WinDictate.exe while dictating several times | No network activity for WinDictate.exe | |
 
+## Additional failure checks
+
+- In a disposable profile, copy formatted text, then change focus before delivery. Confirm the formatting survives and the tray offers **Copy last dictation**. Choosing it explicitly should replace the formatted copy. Check expiry after two minutes.
+- With a test input that opens but delivers no buffers, hold the shortcut for six seconds. Expect a microphone warning and no insertion. A silent input that still sends buffers is a different case.
+
 ## Exit, uninstall, reinstall
 
 | ID | Test | Steps | Expected | Result |
 |---|---|---|---|---|
 | X-1 | Exit | Tray > Exit | The icon disappears; Task Manager shows no WinDictate.exe within a few seconds | |
-| X-2 | Uninstall | Run `Uninstall-WinDictate.ps1` | Lists what it removed; the program folder, shortcut and `%LOCALAPPDATA%\WinDictate` are gone; ends with "Uninstall complete" | |
-| X-3 | Reinstall | Install again, start | Works; the pilot notice is shown again | |
+| X-2 | Uninstall | Exit first and run `Uninstall-WinDictate.ps1` | The program and matching shortcut are gone. Settings and logs remain. Repeat after reinstall with `-RemoveUserData` and verify only the four known settings and log files are removed | |
+| X-3 | Reinstall | Install again, start | The pilot notice returns if the settings were removed | |
 
 ## Sign-off
 

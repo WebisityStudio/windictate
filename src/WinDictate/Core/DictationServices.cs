@@ -67,9 +67,13 @@ public interface IDictationOverlay
     /// <summary>Listening, with the level meter. The indicator appears on the target window's
     /// screen and, where it can, names the target application (never its window title).</summary>
     /// <param name="hint">Words for a hands-free recording ("Ctrl+Alt to stop"); empty for
-    /// hold-to-talk. Called again when they change. The wordless glow leaves them out.</param>
+    /// hold-to-talk. The wordless glow leaves them out.</param>
     /// <param name="endingSoon">The hint warns that the time limit is near: every style shows it.</param>
     void ShowListening(IntPtr targetWindow, string hint = "", bool endingSoon = false);
+
+    /// <summary>Updates the current recording's hint without choosing a new screen.</summary>
+    void UpdateListeningHint(IntPtr targetWindow, string hint, bool endingSoon) =>
+        ShowListening(targetWindow, hint, endingSoon);
 
     void ShowStatus(string text);
     void SetLevel(float peak);

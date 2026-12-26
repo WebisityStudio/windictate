@@ -52,9 +52,6 @@
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="Tag" Value="{x:Null}">
-                                <Setter TargetName="Explanation" Property="Visibility" Value="Collapsed"/>
-                            </Trigger>
                             <Trigger Property="Tag" Value="">
                                 <Setter TargetName="Explanation" Property="Visibility" Value="Collapsed"/>
                             </Trigger>
@@ -297,7 +294,7 @@
                 <HeaderedContentControl Style="{StaticResource FirstRow}" Header="History" Tag="Nothing you say or dictate is saved: no audio, no text">
                     <TextBlock Style="{StaticResource Fixed}" Text="Off"/>
                 </HeaderedContentControl>
-                <HeaderedContentControl Style="{StaticResource Row}" Header="Your clipboard" Tag="Paste tries to restore plain text. Recovery may overwrite rich content. Cleanup starts after two minutes.">
+                <HeaderedContentControl Style="{StaticResource Row}" Header="Your clipboard" Tag="Paste tries to restore plain text. Pictures and formatting stay unless you choose Copy last dictation. Cleanup starts after two minutes.">
                     <TextBlock Style="{StaticResource Fixed}" Text="On recovery"/>
                 </HeaderedContentControl>
                 <HeaderedContentControl Style="{StaticResource Row}" Header="Network" Tag="WinDictate never connects to the internet or to any server">
@@ -350,13 +347,16 @@
         </ScrollViewer>
 
         <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="0,10,0,0" Margin="0,6,0,0">
-            <Grid>
+            <DockPanel>
+                <TextBlock x:Name="SaveErrorText" DockPanel.Dock="Top" Visibility="Collapsed"
+                           TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.LiveSetting="Assertive"
+                           Foreground="{DynamicResource SystemFillColorCriticalBrush}"/>
                 <ToggleButton x:Name="AdvancedToggle" Style="{StaticResource Link}" Content="Advanced" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button x:Name="CloseButton" Content="Cancel" MinWidth="84" MinHeight="32" IsCancel="True"/>
                     <Button x:Name="SaveButton" Content="Save" Style="{StaticResource Primary}" MinWidth="84" Margin="8,0,0,0" IsDefault="True"/>
                 </StackPanel>
-            </Grid>
+            </DockPanel>
         </Border>
     </Grid>
 </Window>

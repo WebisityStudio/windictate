@@ -25,31 +25,49 @@ public sealed record ModelRecord(
 {
     public static ModelRecord Load(string root)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "pilot", "model.json")));
-        var m = doc.RootElement;
+        try
+        {
+            var json = File.ReadAllText(Path.Combine(root, "pilot", "model.json"), new UTF8Encoding(false, true));
+            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            return Read(doc.RootElement);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException
+                                   or FormatException or DecoderFallbackException)
+        {
+            throw new ReleaseException("Invalid pilot/model.json. Check the JSON syntax and required model fields.");
+        }
+    }
+
+    private static ModelRecord Read(JsonElement m)
+    {
+        static string Text(JsonElement obj, string field) =>
+            obj.GetProperty(field).GetString() ?? throw new ReleaseException($"Missing {field} in pilot/model.json.");
+
         var source = m.GetProperty("source");
         var files = new List<ModelFileRecord>();
         foreach (var item in m.GetProperty("files").EnumerateArray())
         {
             files.Add(new ModelFileRecord(
-                item.GetProperty("fileName").GetString()!,
+                Text(item, "fileName"),
                 item.GetProperty("sizeBytes").GetInt64(),
-                item.GetProperty("sha256").GetString()!,
-                item.GetProperty("role").GetString()!,
-                item.GetProperty("url").GetString()!));
+                Text(item, "sha256"),
+                Text(item, "role"),
+                Text(item, "url")));
         }
 
+        if (files.Count == 0)
+            throw new ReleaseException("No model files in pilot/model.json.");
         return new ModelRecord(
-            m.GetProperty("name").GetString()!,
-            m.GetProperty("displayName").GetString()!,
-            m.GetProperty("fileName").GetString()!,
+            Text(m, "name"),
+            Text(m, "displayName"),
+            Text(m, "fileName"),
             m.GetProperty("sizeBytes").GetInt64(),
-            m.GetProperty("sha256").GetString()!,
-            source.GetProperty("url").GetString()!,
-            source.GetProperty("repository").GetString()!,
-            source.GetProperty("revision").GetString()!,
-            source.GetProperty("upstreamRepository").GetString()!,
-            source.GetProperty("upstreamRevision").GetString()!,
+            Text(m, "sha256"),
+            Text(source, "url"),
+            Text(source, "repository"),
+            Text(source, "revision"),
+            Text(source, "upstreamRepository"),
+            Text(source, "upstreamRevision"),
             files);
     }
 }
@@ -88,13 +106,38 @@ public sealed class ReleaseContext
     public string RepositoryUrl { get; init; } = "https://github.com/WebisityStudio/windictate";
     public string RuntimeVersion { get; set; } = "";
     public string OnnxRuntimeVersion { get; set; } = "";
-    public string WorkDir => Path.Combine(OutputRoot, "_work");
+    // A different checkout may have left files the SDK's publish ledger cannot clean.
+    private readonly string _workId = Guid.NewGuid().ToString("N");
+    public string WorkDir => Path.Combine(OutputRoot, "_work", _workId);
     public string PackageName => $"WinDictate-Restricted-Pilot-{Version}-Submission";
     public string SubmissionDir => Path.Combine(OutputRoot, PackageName);
     public string ZipPath => Path.Combine(OutputRoot, PackageName + ".zip");
     public string SourceZipName => $"WinDictate-Restricted-Pilot-{Version}-source.zip";
     public string ShortCommit => Commit[..12];
     public List<string> Log { get; } = new();
+
+    /// <summary>Allow different versions in one output root, with only one writer per package.</summary>
+    public IDisposable ReserveOutput()
+    {
+        string work = Path.Combine(OutputRoot, "_work");
+        Directory.CreateDirectory(work);
+        FileStream reservation;
+        try
+        {
+            reservation = File.Open(Path.Combine(work, PackageName + ".lock"),
+                FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        }
+        catch (IOException)
+        {
+            throw new ReleaseException($"Cannot reserve the output for {PackageName}. Check for a concurrent build.");
+        }
+        if (Path.Exists(SubmissionDir) || Path.Exists(ZipPath) || Path.Exists(ZipPath + ".sha256"))
+        {
+            reservation.Dispose();
+            throw new ReleaseException($"{PackageName} already exists in {OutputRoot}. A frozen package is never overwritten: use an empty output folder.");
+        }
+        return reservation;
+    }
 
     public void Say(string line)
     {
@@ -114,7 +157,8 @@ public sealed class ReleaseContext
         foreach (string line in Log)
         {
             string untimed = Regex.Replace(line, @"^\d\d:\d\d:\d\d ", "");
-            string clean = untimed.Replace(OutputRoot, "<output>", StringComparison.OrdinalIgnoreCase)
+            string clean = untimed.Replace(WorkDir, "<output>/_work", StringComparison.OrdinalIgnoreCase)
+                               .Replace(OutputRoot, "<output>", StringComparison.OrdinalIgnoreCase)
                                .Replace(Root, "<repo>", StringComparison.OrdinalIgnoreCase)
                                .Replace('\\', '/');
             if (home.Length > 3)
@@ -172,8 +216,7 @@ public static class BuildCommand
         ctx.Say($"WinDictate Restricted Pilot {ctx.Version} ({ctx.Model.DisplayName}) from commit {commit}{(dirty ? " (UNCOMMITTED CHANGES: dry run only)" : "")}");
         ctx.Say($".NET SDK {sdk}; branch {branch}; build timestamp {buildDate.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}; output {output}");
 
-        if (Directory.Exists(ctx.SubmissionDir) || File.Exists(ctx.ZipPath))
-            throw new ReleaseException($"{ctx.PackageName} already exists in {output}. A frozen package is never overwritten: use an empty output folder.");
+        using var outputLock = ctx.ReserveOutput();
         Directory.CreateDirectory(ctx.WorkDir);
 
         ctx.Say("Restoring packages in locked mode (fails if any version differs from packages.lock.json)");
@@ -368,51 +411,92 @@ public static class ModelFile
 {
     public static async Task<string> ObtainAllAsync(ReleaseContext ctx, string? given)
     {
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+        return await ObtainAllAsync(ctx, given, http);
+    }
+
+    public static async Task<string> ObtainAllAsync(ReleaseContext ctx, string? given, HttpClient http)
+    {
         ModelRecord model = ctx.Model;
+        ValidateName(model.Name);
         string dir = given != null
             ? Path.GetFullPath(given)
             : Path.Combine(ctx.Root, ".model-cache", model.Name);
 
         if (given != null && !Directory.Exists(dir))
-            throw new ReleaseException($"--model {given} must be a folder containing all {model.Files.Count} pinned model files.");
-
-        Directory.CreateDirectory(dir);
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+            throw new ReleaseException($"--model must be a folder containing all {model.Files.Count} pinned model files.");
+        if (given == null) Directory.CreateDirectory(dir);
 
         foreach (ModelFileRecord item in model.Files)
         {
+            ValidateName(item.FileName);
             string path = Path.Combine(dir, item.FileName);
-            if (!File.Exists(path))
+            if (File.Exists(path))
             {
-                if (given != null) throw new ReleaseException($"--model folder {given} is missing {item.FileName}.");
-                string sizeLabel = item.SizeBytes >= 1024 * 1024
-                    ? $"{item.SizeBytes / 1024 / 1024} MB"
-                    : $"{Math.Max(1, item.SizeBytes / 1024)} KB";
-                ctx.Say($"Downloading {item.FileName} ({sizeLabel}) from pinned revision {model.Revision[..12]}…");
-                string partial = path + ".part";
-                using (var response = await http.GetAsync(item.Url, HttpCompletionOption.ResponseHeadersRead))
+                string? error = Check(path, item);
+                if (error == null)
                 {
-                    if (!response.IsSuccessStatusCode)
-                        throw new ReleaseException(
-                            $"Could not download {item.FileName} from {item.Url} (HTTP {(int)response.StatusCode} {response.ReasonPhrase}). " +
-                            "Supply a pre-verified local folder with --model <folder> for offline builds.");
-                    await using var source = await response.Content.ReadAsStreamAsync();
-                    await using var target = File.Create(partial);
-                    await source.CopyToAsync(target);
+                    ctx.Say($"Verified {item.FileName}: SHA-256 {item.Sha256}");
+                    continue;
                 }
+                if (given != null) throw new ReleaseException(error);
+                ctx.Say($"Cached {item.FileName} failed verification. Fetching a replacement.");
+            }
+            else if (given != null)
+                throw new ReleaseException($"--model folder is missing {item.FileName}.");
+
+            ctx.Say($"Downloading {item.FileName} ({item.SizeBytes} bytes) from pinned revision {model.Revision}…");
+            await DownloadAsync(http, path, item);
+            ctx.Say($"Verified {item.FileName}: SHA-256 {item.Sha256}");
+        }
+        return dir;
+    }
+
+    private static void ValidateName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.IndexOfAny(['/', '\\', ':']) >= 0)
+            throw new ReleaseException("Model and file names in pilot/model.json must be single path components.");
+    }
+
+    private static string? Check(string path, ModelFileRecord item)
+    {
+        long size = new FileInfo(path).Length;
+        if (size != item.SizeBytes)
+            return $"{item.FileName} is {size} bytes; the pinned file is {item.SizeBytes} bytes.";
+        string hash = Hashing.Sha256Of(path);
+        return string.Equals(hash, item.Sha256, StringComparison.OrdinalIgnoreCase) ? null
+            : $"{item.FileName} has SHA-256 {hash}; the pinned file is {item.Sha256}.";
+    }
+
+    private static async Task DownloadAsync(HttpClient http, string path, ModelFileRecord item)
+    {
+        try
+        {
+            using var response = await http.GetAsync(item.Url, HttpCompletionOption.ResponseHeadersRead);
+            if (!response.IsSuccessStatusCode)
+                throw new ReleaseException(
+                    $"Could not download {item.FileName} (HTTP {(int)response.StatusCode}). " +
+                    "Supply a pre-verified local folder with --model <folder> for offline builds.");
+
+            // Only publish a complete, verified file. Each concurrent download owns its own temporary file.
+            string partial = $"{path}.{Guid.NewGuid():N}.part";
+            var target = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            try
+            {
+                await using (target)
+                    await response.Content.CopyToAsync(target);
+                if (Check(partial, item) is string error)
+                    throw new ReleaseException(error);
                 File.Move(partial, path, overwrite: true);
             }
-
-            ctx.Say($"Checking {item.FileName}: size and SHA-256 against pilot/model.json");
-            long size = new FileInfo(path).Length;
-            if (size != item.SizeBytes)
-                throw new ReleaseException($"{path} is {size} bytes; the pinned file is {item.SizeBytes} bytes.");
-            string hash = Hashing.Sha256Of(path);
-            if (!string.Equals(hash, item.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new ReleaseException($"{path} has SHA-256 {hash}; the pinned file is {item.Sha256}.");
-            ctx.Say($"Verified {item.FileName}: SHA-256 {hash}");
+            finally
+            {
+                File.Delete(partial);
+            }
         }
-
-        return dir;
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            throw new ReleaseException($"Download failed for {item.FileName}. Retry or supply --model <folder>.");
+        }
     }
 }

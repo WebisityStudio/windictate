@@ -362,8 +362,43 @@ public sealed class DictationControllerTests : IDisposable
         _target.InputBlocked = true;
         _target.ClipboardFails = true;
         await DictateAsync("A");
-        await WaitFor(() => OverlayShowed("notice:Couldn't insert or copy — please dictate again"), "the notice");
+        await WaitFor(() => _overlay.Calls.Any(line => line.Contains("Copy last dictation")),
+            "manual recovery while the clipboard is unavailable");
+        Assert.True(Controller.CanCopyLastDictation);
         Assert.Empty(_target.Delivered);
+        _target.ClipboardFails = false;
+        Assert.True(await Controller.CopyLastDictationAsync());
+        Assert.Equal("Text A. ", _target.Clipboard);
+    }
+
+    [Fact]
+    public async Task PartialTypingAndConcurrentCopy_WarnsWithoutOverwritingTheNewCopy()
+    {
+        _settings.InsertMode = "type";
+        _target.TypingStopsPartWay = true;
+        _target.SomeoneCopiesDuringTyping = true;
+        await DictateAsync("A");
+        await WaitFor(() => _overlay.Calls.Any(line => line.Contains("Copy last dictation")),
+            "manual recovery notice");
+        Assert.True(OverlayShowed("notice:Partly typed · check the text and use Copy last dictation"));
+        Assert.Equal(new[] { "type:Tex" }, _target.Delivered);
+        Assert.Equal("copied meanwhile", _target.Clipboard);
+        Assert.True(await Controller.CopyLastDictationAsync());
+        Assert.Equal("Text A. ", _target.Clipboard);
+    }
+
+    [Fact]
+    public async Task PartialTypingWithFormatting_OffersManualRecoveryWithoutReplacingTheCopy()
+    {
+        _target.UserCopiesFormatted("keep me");
+        _target.TypingStopsPartWay = true;
+        await DictateAsync("A");
+        await WaitFor(() => _overlay.Calls.Any(line => line.Contains("Partly typed") &&
+            line.Contains("Copy last dictation")), "warning about partial delivery and manual recovery");
+        Assert.True(_target.ClipboardHasOtherContent);
+        Assert.Equal("keep me", _target.Clipboard);
+        Assert.True(await Controller.CopyLastDictationAsync());
+        Assert.Equal("Text A. ", _target.Clipboard);
     }
 
     [Fact]
@@ -486,8 +521,10 @@ public sealed class DictationControllerTests : IDisposable
         Assert.Empty(_target.Delivered);
     }
 
-    [Fact]
-    public async Task QuickTapAfterRecoveryNotice_HidesListeningAndPreservesTheWaitingText()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task QuickTapAfterRecoveryNotice_HidesIndicatorAndPreservesTheWaitingText(bool capturing)
     {
         _timings = Fast with { NoticeHoldMs = 10_000 };
         _target.InputBlocked = true;
@@ -499,8 +536,11 @@ public sealed class DictationControllerTests : IDisposable
 
         _settings.MinHoldMs = 5_000;
         Controller.UpdateSettings(_settings);
-        long id = await BeginAsync("B");
-        await WaitFor(() => _overlay.Calls.LastOrDefault() == "listening", "the new listening indicator");
+        _platform.Expect("B").StartCapturingImmediately = capturing;
+        long id = ++_lastId;
+        Controller.OnSessionStarted(id);
+        string indicator = capturing ? "listening" : "status:Opening microphone…";
+        await WaitFor(() => _overlay.Calls.LastOrDefault() == indicator, "the new microphone indicator");
         End(id);
         await WaitFor(() => _overlay.Calls.LastOrDefault() == "hide", "the second recording to hide");
         Assert.Equal(new[] { "A" }, _speech.Transcribed);
@@ -674,6 +714,26 @@ public sealed class DictationControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task ModelLoadFailure_UpdatesSettingsWhileRecordingAndClearsOnRetry()
+    {
+        _speech.Ready = false;
+        _speech.FailLoad = true;
+        long id = await BeginAsync("A");
+        var loads = new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        Controller.ModelStateChanged += () => loads.Enqueue(Controller.ModelLoadFailed);
+
+        Controller.Start();
+        await WaitFor(() => !loads.IsEmpty, "warm-up failure");
+        Assert.True(Controller.ModelLoadFailed);
+        Assert.False(_speech.Ready);
+        _speech.FailLoad = false;
+        End(id);
+        await WaitFor(() => _target.Delivered.Length == 1, "successful model load on the next dictation");
+        Assert.Equal(new[] { true, false }, loads.ToArray());
+        Assert.False(Controller.ModelLoadFailed);
+    }
+
+    [Fact]
     public async Task NoModelLoadedYet_TheFirstDictationLoadsIt()
     {
         _speech.Ready = false;
@@ -787,15 +847,58 @@ public sealed class DictationControllerTests : IDisposable
         Controller.SessionStopRequested += id => Controller.OnSessionEnded(id, SessionEndReason.Stopped);
 
     [Fact]
-    public async Task MicrophoneUnplugged_EndsTheDictationAtOnce_AndDiscardsItsAudio()
+    public void NoFirstBuffer_ReportsLoss()
+    {
+        using var recorder = new AudioRecorder();
+        int losses = 0;
+        recorder.CaptureLost += () => losses++;
+        recorder.CheckForStall(7000, 11999);
+        Assert.Equal(0, losses);
+        recorder.CheckForStall(7000, 12000);
+        recorder.CheckForStall(7000, 12500);
+        Assert.Equal(1, losses);
+    }
+
+    [Fact]
+    public void FirstBufferSwitchesToTheShorterStallLimit()
+    {
+        using var recorder = new AudioRecorder { MeasureOnly = true };
+        int starts = 0, losses = 0;
+        recorder.CaptureStarted += () => starts++;
+        recorder.CaptureLost += () => losses++;
+        long before = Environment.TickCount64;
+        recorder.OnData([1, 0], 2);
+        recorder.OnData([2, 0], 2);
+        long after = Environment.TickCount64;
+        Assert.Equal(1, starts);
+        recorder.CheckForStall(before - 5000, before + 1999);
+        Assert.Equal(0, losses);
+        recorder.CheckForStall(before, after + 2000);
+        Assert.Equal(1, losses);
+    }
+
+    [Fact]
+    public void DisposedRecorderIgnoresALateTimerTick()
+    {
+        var recorder = new AudioRecorder();
+        recorder.CaptureLost += () => Assert.Fail("Unexpected loss after shutdown");
+        recorder.Dispose();
+        recorder.CheckForStall(0, 6000);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MicrophoneUnplugged_EndsTheDictationAtOnce_AndDiscardsItsAudio(bool receivedAudio)
     {
         StopRequestsEndTheSession();
         var recorder = _platform.Expect("A");
+        recorder.StartCapturingImmediately = receivedAudio;
         Controller.OnSessionStarted(++_lastId);
         await WaitFor(() => recorder.Started, "the microphone");
-        await WaitFor(() => OverlayShowed("listening"), "the indicator");
+        if (receivedAudio) await WaitFor(() => OverlayShowed("listening"), "the indicator");
 
-        recorder.Disconnect(); // the headset is unplugged mid-sentence, hotkey still held
+        recorder.Disconnect();
         await WaitFor(() => OverlayShowed("flash:Microphone disconnected"), "the notice");
         await WaitFor(() => recorder.Stopped && recorder.Disposed, "the device to be closed");
         await Settle();
@@ -856,6 +959,19 @@ public sealed class DictationControllerTests : IDisposable
         await WaitFor(() => OverlayShowed("notice:May have been inserted · 2 words in clipboard — check, then Ctrl+V"), "the notice");
         Assert.Equal("Text A. ", _target.Clipboard);
         Assert.Empty(_target.Delivered);
+    }
+
+    [Fact]
+    public async Task UnreadOfferAndBusyKeep_RestoresOriginalAndWarnsBeforeManualCopy()
+    {
+        _target.UserCopies("original");
+        _target.PasteGoesNowhere = _target.RejectKeep = true;
+        await DictateAsync("A");
+        await WaitFor(() => OverlayShowed("notice:May have been inserted · check before using Copy last dictation"),
+            "the unconfirmed paste warning");
+        Assert.Equal("original", _target.Clipboard);
+        Assert.True(await Controller.CopyLastDictationAsync());
+        Assert.Equal("Text A. ", _target.Clipboard);
     }
 
     [Fact]
@@ -947,6 +1063,23 @@ public sealed class DictationControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task LastDictation_CopyFailureKeepsTextForRetryAndShowsNoFalseSuccess()
+    {
+        await DictateAsync("A");
+        await WaitFor(() => Controller.CanCopyLastDictation, "the last dictation to be remembered");
+        _target.ClipboardFails = true;
+        Assert.Equal(CopyLastResult.Failed, await Controller.CopyLastDictationResultAsync());
+        _target.ClipboardFails = false;
+        _target.RejectWrite = _ => throw new InvalidOperationException("simulated clipboard failure");
+        Assert.Equal(CopyLastResult.Failed, await Controller.CopyLastDictationResultAsync());
+        Assert.DoesNotContain(_overlay.Calls, line => line.StartsWith("notice:Copied"));
+        Assert.True(Controller.CanCopyLastDictation);
+        _target.RejectWrite = _ => false;
+        Assert.Equal(CopyLastResult.Copied, await Controller.CopyLastDictationResultAsync());
+        Assert.Equal("Text A. ", _target.Clipboard);
+    }
+
+    [Fact]
     public async Task LastDictation_IsForgotten_AfterAShortWhile()
     {
         _timings = Fast with { LastDictationKeepMs = 600 };
@@ -955,6 +1088,7 @@ public sealed class DictationControllerTests : IDisposable
         Assert.True(Controller.CanCopyLastDictation);
 
         await WaitFor(() => !Controller.CanCopyLastDictation, "the last dictation to be forgotten", timeoutMs: 3000);
+        Assert.Equal(CopyLastResult.Expired, await Controller.CopyLastDictationResultAsync());
         Assert.False(await Controller.CopyLastDictationAsync());
     }
 
@@ -994,11 +1128,55 @@ public sealed class DictationControllerTests : IDisposable
     // ----- Hands-free -----
 
     [Fact]
+    public async Task HandsFree_CancelBeforeFirstBuffer_StillConfirmsTheCancellation()
+    {
+        _settings.MinHoldMs = 5_000;
+        _settings.HandsFree = true;
+        var recorder = _platform.Expect("A");
+        recorder.StartCapturingImmediately = false;
+        Controller.OnSessionStarted(1);
+        await WaitFor(() => recorder.Started, "the device to open");
+        Controller.OnSessionHandsFree(1, "Ctrl+Alt");
+        End(1, SessionEndReason.Cancelled);
+        await WaitFor(() => OverlayShowed("flash:Cancelled") || OverlayShowed("hide"), "the session to finish");
+        Assert.True(OverlayShowed("flash:Cancelled"));
+        Assert.True(recorder.Disposed);
+        Assert.Empty(_speech.Transcribed);
+    }
+
+    [Theory]
+    [InlineData(SessionEndReason.Released)]
+    [InlineData(SessionEndReason.Cancelled)]
+    public async Task HandsFree_IgnoresHoldThresholdOnceLatched(SessionEndReason reason)
+    {
+        _settings.HandsFree = true;
+        _settings.MinHoldMs = 5_000;
+        long id = await BeginAsync("A");
+        Controller.OnSessionHandsFree(id, "Ctrl+Alt");
+        End(id, reason);
+
+        await WaitFor(() => _overlay.Calls.Any(c => c.StartsWith("flash:")) || OverlayShowed("hide"),
+            "feedback after the short hands-free recording");
+        if (reason == SessionEndReason.Cancelled)
+        {
+            Assert.True(OverlayShowed("flash:Cancelled"));
+            Assert.Empty(_speech.Transcribed);
+        }
+        else
+        {
+            Assert.True(OverlayShowed("flash:Inserted 2 words"));
+            Assert.Equal(new[] { "paste:Text A. " }, _target.Delivered);
+        }
+    }
+
+    [Fact]
     public async Task HandsFree_SaysHowToStop_AndIsInsertedWhenStopped()
     {
         long id = await BeginAsync("A");
+        await WaitFor(() => OverlayShowed("listening"), "the initial recording indicator");
         Controller.OnSessionHandsFree(id, "Ctrl+Alt");
         await WaitFor(() => OverlayShowed("listening:Ctrl+Alt to stop"), "the words on screen");
+        Assert.Equal(1, _overlay.HintUpdates); // changing a hint does not start another indicator
         Assert.False(OverlayShowed("ending:Stops in 30 seconds"));
         End(id);
         await WaitFor(() => _target.Delivered.Length == 1, "the insertion");

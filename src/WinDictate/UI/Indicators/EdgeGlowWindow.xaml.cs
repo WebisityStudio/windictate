@@ -137,7 +137,7 @@ public partial class EdgeGlowWindow : Window
     }
 
     /// <returns>true when the glow was not on screen.</returns>
-    private bool Prepare(IntPtr targetWindow = default)
+    private bool Prepare(IntPtr? targetWindow = null)
     {
         _generation++;
         _autoHide.Stop();
@@ -148,8 +148,9 @@ public partial class EdgeGlowWindow : Window
         {
             Motion.Set(Root, OpacityProperty, 0);
             if (!IsVisible) Show();
-            OverlayPositioner.PlaceBottomCentre(this, targetWindow, WidthFraction, MinimumWidth);
         }
+        if (fresh || targetWindow.HasValue)
+            OverlayPositioner.PlaceBottomCentre(this, targetWindow.GetValueOrDefault(), WidthFraction, MinimumWidth);
         return fresh;
     }
 

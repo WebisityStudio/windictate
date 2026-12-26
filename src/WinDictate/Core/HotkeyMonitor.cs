@@ -143,42 +143,52 @@ public sealed class HotkeyMonitor
         get { lock (_sync) return _session || _poisoned; }
     }
 
-    public void Reconfigure(string hotkey)
+    internal const string DefaultHotkey = "Ctrl+Alt";
+
+    /// <summary>Validates the entire shortcut. A malformed chord must never
+    /// silently become a single modifier that starts the microphone.</summary>
+    public static bool TryParse(string? hotkey, out string effective) =>
+        TryParse(hotkey, out effective, out _);
+
+    private static bool TryParse(string? hotkey, out string effective, out List<int[]> required)
     {
-        var required = new List<int[]>();
+        required = new List<int[]>();
         var names = new List<string>();
-        foreach (var raw in (hotkey ?? "").Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        var used = new HashSet<int>();
+        foreach (var raw in (hotkey ?? "").Split('+', StringSplitOptions.TrimEntries))
         {
-            int[]? vks = raw.ToLowerInvariant() switch
+            (string name, int[] vks) = raw.ToLowerInvariant() switch
             {
-                "ctrl" or "control" => new[] { 0xA2, 0xA3 },
-                "alt" => new[] { 0xA4, 0xA5 },
-                "shift" => new[] { 0xA0, 0xA1 },
-                "win" or "windows" => new[] { 0x5B, 0x5C },
-                "lctrl" => new[] { 0xA2 },
-                "rctrl" or "right ctrl" => new[] { 0xA3 },
-                "lalt" => new[] { 0xA4 },
-                "ralt" or "altgr" => new[] { 0xA5 },
-                "lshift" => new[] { 0xA0 },
-                "rshift" => new[] { 0xA1 },
-                _ => null
+                "ctrl" or "control" => ("Ctrl", new[] { 0xA2, 0xA3 }),
+                "alt" => ("Alt", new[] { 0xA4, 0xA5 }),
+                "shift" => ("Shift", new[] { 0xA0, 0xA1 }),
+                "win" or "windows" => ("Win", new[] { 0x5B, 0x5C }),
+                "lctrl" => ("LCtrl", new[] { 0xA2 }),
+                "rctrl" => ("RCtrl", new[] { 0xA3 }),
+                "right ctrl" => ("Right Ctrl", new[] { 0xA3 }),
+                "lalt" => ("LAlt", new[] { 0xA4 }),
+                "ralt" or "altgr" => ("RAlt", new[] { 0xA5 }),
+                "lshift" => ("LShift", new[] { 0xA0 }),
+                "rshift" => ("RShift", new[] { 0xA1 }),
+                _ => ("", Array.Empty<int>())
             };
-            if (vks == null)
+            if (vks.Length == 0 || vks.Any(vk => !used.Add(vk)))
             {
-                Logger.Warn($"Unknown hotkey token '{raw}' ignored. Allowed: Ctrl, Alt, Shift, Win, LCtrl, RCtrl, LAlt, RAlt, LShift, RShift.");
-                continue;
+                effective = DefaultHotkey;
+                required = [[0xA2, 0xA3], [0xA4, 0xA5]];
+                return false;
             }
             required.Add(vks);
-            names.Add(raw);
+            names.Add(name);
         }
+        effective = string.Join("+", names);
+        return true;
+    }
 
-        if (required.Count == 0)
-        {
-            Logger.Warn("No valid hotkey configured, falling back to Ctrl+Alt.");
-            required.Add(new[] { 0xA2, 0xA3 });
-            required.Add(new[] { 0xA4, 0xA5 });
-            names = new List<string> { "Ctrl", "Alt" };
-        }
+    public void Reconfigure(string hotkey)
+    {
+        if (!TryParse(hotkey, out string effective, out var required))
+            Logger.Warn("Invalid shortcut. Using " + DefaultHotkey + ".");
 
         lock (_sync)
         {
@@ -188,7 +198,7 @@ public sealed class HotkeyMonitor
             _required = required;
             _down.Clear();
             _poisoned = false;
-            ActiveHotkeyText = string.Join("+", names);
+            ActiveHotkeyText = effective;
         }
     }
 
