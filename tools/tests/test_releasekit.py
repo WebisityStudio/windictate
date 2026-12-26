@@ -151,7 +151,7 @@ class ReleaseKitTests(unittest.TestCase):
     def test_complete_test_report_requires_passed_cases_and_pilot_guards(self):
         report = self.work / "tests.trx"
 
-        def check(total=448, passed=448, outcome="Passed", prefix="WinDictate.Tests.PilotGuardTests.",
+        def check(total=454, passed=454, outcome="Passed", prefix="WinDictate.Tests.PilotGuardTests.",
                   repeated=False, guards=19, code=1):
             critical = ["NoNetworkCode", "NoTranscriptHistory", "FilesAreWrittenOnlyForSettingsAndTheLog",
                         "ThePackageVersionsAreLocked", "GitHubWorkflows_PinActionsRunnersAndLockedRestore"]
@@ -165,11 +165,11 @@ class ReleaseKitTests(unittest.TestCase):
 
         check(code=0)
         check(total=0, passed=0)
-        check(total=447, passed=447)
+        check(total=453, passed=453)
         check(prefix="OtherPilotGuardTests.")
         check(guards=18)
         check(repeated=True)
-        check(passed=447)
+        check(passed=453)
         check(outcome="NotExecuted")
 
     def test_optional_list_and_unusable_requested_list(self):

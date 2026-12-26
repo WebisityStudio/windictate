@@ -10,8 +10,9 @@ public sealed class ClipboardLifecycleTests
     public void PublishedSequencesMatchWindowsAfterCloseAndDisposal() => Ui.Run(() =>
     {
         var target = new WindowsTextTarget();
-        var written = Ui.Wait(target.ChangeClipboardAsync(target.ClipboardSequence, "original"));
-        Assert.Equal<long?>(target.ClipboardSequence, written);
+        var written = Ui.Wait(target.ChangeClipboardAsync(target.ClipboardSequence, "original", null));
+        Assert.Equal(ClipboardWriteStatus.Published, written.Status);
+        Assert.Equal<long?>(target.ClipboardSequence, written.Sequence);
         foreach (bool keep in new[] { true, false })
         {
             using var offer = Ui.Wait(target.OfferForPasteAsync("phrase", target.ClipboardSequence, "original"));
@@ -23,6 +24,74 @@ public sealed class ClipboardLifecycleTests
             Assert.Equal<long?>(target.ClipboardSequence, offer.WrittenSequence);
             Assert.Equal(keep ? "phrase" : "original", Ui.Wait(target.ReadClipboardAsync()).Text);
         }
+    });
+
+    [DesktopFact]
+    public void FailedMarkerOrTextPublication_RestoresPlainTextWithPrivacyFlags() => Ui.Run(() =>
+    {
+        // Let Windows manage the clipboard, memory, sequence and ownership.
+        // Refuse one SetClipboardData call, returning the handle to the caller.
+        foreach (int failAt in new[] { 1, 2, 3, 4 })
+        {
+            int calls = 0;
+            var target = new WindowsTextTarget((format, memory) =>
+                ++calls == failAt ? IntPtr.Zero : SetClipboardData(format, memory));
+            var inserter = new TextInserter(target);
+            Assert.True(Ui.Wait(target.SetClipboardTextAsync("original")));
+            var result = Ui.Wait(inserter.KeepForRecoveryAsync("private"));
+            Assert.Equal(InsertOutcome.Lost, result.Outcome);
+            Assert.Equal(RecoveryReason.NotDelivered, result.Reason);
+            Assert.Equal(failAt + 4, calls);
+            Assert.Equal("original", Ui.Wait(target.ReadClipboardAsync()).Text);
+            var formats = Ui.Wait(ClipboardAccess.TryGetFormatsAsync());
+            Assert.Contains(ClipboardAccess.ExcludeFromMonitoring, formats);
+            Assert.Contains(ClipboardAccess.CanIncludeInHistory, formats);
+            Assert.Contains(ClipboardAccess.CanUploadToCloud, formats);
+            Assert.False(Ui.Wait(inserter.ClearRecoveryNowAsync()));
+        }
+    });
+
+    [DesktopFact]
+    public void FailedClipboardRollback_RetriesOnlyItsOwnEmptySequence() => Ui.Run(() =>
+    {
+        foreach (bool cleanup in new[] { false, true })
+        foreach (bool replaced in new[] { false, true })
+        {
+            bool fail = false;
+            var target = new WindowsTextTarget((format, memory) =>
+                fail && format == 13 ? IntPtr.Zero : SetClipboardData(format, memory));
+            var inserter = new TextInserter(target);
+            Assert.True(Ui.Wait(target.SetClipboardTextAsync("original")));
+            if (cleanup) Assert.True(Ui.Wait(inserter.KeepForRecoveryAsync("private")).OnClipboard);
+            fail = true;
+            if (cleanup) Assert.False(Ui.Wait(inserter.ClearRecoveryNowAsync()));
+            else Assert.True(Ui.Wait(inserter.KeepForRecoveryAsync("private")).ClipboardNotRestored);
+            fail = false;
+            if (replaced) Assert.True(Ui.Wait(target.SetClipboardTextAsync("newer")));
+            Assert.Equal(!replaced, Ui.Wait(inserter.ClearExpiredRecoveryAsync()));
+            Assert.Equal(replaced ? "newer" : "original", Ui.Wait(target.ReadClipboardAsync()).Text);
+        }
+    });
+
+    [DesktopFact]
+    public void FailedAppend_PreservesGroupAndOriginalUntilCleanup() => Ui.Run(() =>
+    {
+        bool fail = false;
+        var target = new WindowsTextTarget((format, memory) =>
+        {
+            if (!fail || format != 13) return SetClipboardData(format, memory);
+            fail = false;
+            return IntPtr.Zero;
+        });
+        var inserter = new TextInserter(target);
+        Assert.True(Ui.Wait(target.SetClipboardTextAsync("original")));
+        Assert.True(Ui.Wait(inserter.KeepForRecoveryAsync("one")).OnClipboard);
+        Assert.Equal(2, Ui.Wait(inserter.KeepForRecoveryAsync("two")).RecoveryCount);
+        fail = true;
+        Assert.Equal(InsertOutcome.Lost, Ui.Wait(inserter.KeepForRecoveryAsync("three")).Outcome);
+        Assert.Equal("one two", Ui.Wait(target.ReadClipboardAsync()).Text);
+        Assert.True(Ui.Wait(inserter.ClearRecoveryNowAsync()));
+        Assert.Equal("original", Ui.Wait(target.ReadClipboardAsync()).Text);
     });
 
     [DesktopFact]
@@ -83,6 +152,8 @@ public sealed class ClipboardLifecycleTests
         Assert.Equal("original", Ui.Wait(target.ReadClipboardAsync()).Text);
     });
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetClipboardData(uint format, IntPtr memory);
     [DllImport("user32.dll")]
     private static extern bool OpenClipboard(IntPtr owner);
     [DllImport("user32.dll")]

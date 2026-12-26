@@ -102,12 +102,13 @@ public sealed class DictationController : IDisposable
     private int _inFlight;            // ended sessions not yet fully processed
     private string? _pipelineStatus;  // latest status of the queue while it is busy
     private string? _deferredNotice;  // notice that arrived during a recording
-    private bool _deferredNoticeIsRecovery; // ...and it is about text waiting on the clipboard
+    private long? _deferredRecoverySequence;
     private long _noticeUntil;        // a notice owns the overlay until this tick count
     private int _contextEpoch;        // bumped when the workstation locks or the system suspends
     private bool _locked;
     private bool _suspended;
     private string? _lastText;        // the last dictation, memory only, for "Copy last dictation"
+    private long? _lastRecoverySequence;
     private long _lastTextUntil;      // ...available until this tick count
     private int _modelProblemRaised;
 
@@ -405,9 +406,9 @@ public sealed class DictationController : IDisposable
             _recorded.Writer.TryWrite(Task.Run(() => FinishRecordingAsync(session)));
             if (_deferredNotice != null)
             {
-                ShowNoticeLocked(_deferredNotice, _deferredNoticeIsRecovery);
+                ShowNoticeLocked(_deferredNotice, _deferredRecoverySequence);
                 _deferredNotice = null;
-                _deferredNoticeIsRecovery = false;
+                _deferredRecoverySequence = null;
             }
         }
         session.DisposeTimers();
@@ -707,6 +708,9 @@ public sealed class DictationController : IDisposable
         int words = job.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
         string counted = words == 1 ? "1 word" : $"{words} words";
         double seconds = job.Recording.DurationSeconds;
+        RememberLast(job.Text, result.RecoverySequence);
+        if (result.ClipboardNotRestored)
+            ScheduleRecoveryClear(immediate: result.Outcome == InsertOutcome.Lost);
 
         switch (result.Outcome)
         {
@@ -716,8 +720,6 @@ public sealed class DictationController : IDisposable
                             (result.TypedToSpareClipboard ? " (typed: the clipboard held other content)"
                              : typedInstead ? " (typed instead of pasted)" : "") +
                             (result.ClipboardNotRestored ? "; the previous clipboard could not be restored" : ""));
-                RememberLast(job.Text);
-                if (result.ClipboardNotRestored) ScheduleRecoveryClear(); // the transcript is still there: clear it later
                 PipelineFlash(result.EarlierTextKept ? $"Inserted {counted} · earlier dictation still in clipboard"
                             : result.ClipboardNotRestored ? $"Inserted {counted} · clipboard not restored"
                             : $"Inserted {counted}", true);
@@ -733,28 +735,24 @@ public sealed class DictationController : IDisposable
                     RecoveryReason.PartlyTyped => $"Partly typed · {whole} in clipboard — check, then Ctrl+V",
                     RecoveryReason.MaybePasted => $"May have been inserted · {held} in clipboard — check, then Ctrl+V",
                     _ => $"Not inserted · {held} in clipboard — press Ctrl+V"
-                }, recovery: true);
+                }, result.RecoverySequence);
                 break;
             case InsertOutcome.Lost when result.Reason == RecoveryReason.ClipboardChanged:
                 // Another program put something on the clipboard just before the paste read the
                 // dictation. That was left alone; the dictation can still be copied from the tray.
                 Logger.Warn($"Did not insert {words} words: the clipboard changed before the paste read them; left the clipboard alone");
-                RememberLast(job.Text);
                 PipelineNotice("Clipboard changed · not pasted — use Copy last dictation in the tray menu");
                 break;
             case InsertOutcome.Lost when result.Reason == RecoveryReason.PartlyTyped:
                 Logger.Warn("Typing stopped part-way and the full dictation could not be placed on the clipboard");
-                RememberLast(job.Text);
                 PipelineNotice("Partly typed · check the text and use Copy last dictation");
                 break;
             case InsertOutcome.Lost when result.Reason == RecoveryReason.MaybePasted:
                 Logger.Warn("Paste unconfirmed and the dictation could not be kept on the clipboard");
-                RememberLast(job.Text);
                 PipelineNotice("May have been inserted · check before using Copy last dictation");
                 break;
             default:
                 Logger.Warn("Could not complete insertion or automatic clipboard recovery");
-                RememberLast(job.Text);
                 PipelineNotice("Couldn't insert · use Copy last dictation");
                 break;
         }
@@ -808,8 +806,7 @@ public sealed class DictationController : IDisposable
         }
     }
 
-    /// <param name="recovery">The notice says a dictation is waiting on the clipboard.</param>
-    private void PipelineNotice(string text, bool recovery = false)
+    private void PipelineNotice(string text, long? recoverySequence = null)
     {
         lock (_lock)
         {
@@ -818,36 +815,39 @@ public sealed class DictationController : IDisposable
                 // Only one notice is kept for when the recording ends. Text waiting on
                 // the clipboard is the one the user must act on, so another problem
                 // does not replace it.
-                if (recovery || !_deferredNoticeIsRecovery)
+                if (recoverySequence.HasValue || !_deferredRecoverySequence.HasValue)
                 {
                     _deferredNotice = text;
-                    _deferredNoticeIsRecovery = recovery;
+                    _deferredRecoverySequence = recoverySequence;
                 }
                 return;
             }
-            ShowNoticeLocked(text, recovery);
+            ShowNoticeLocked(text, recoverySequence);
         }
     }
 
-    private void ShowNoticeLocked(string text, bool recovery)
+    private void ShowNoticeLocked(string text, long? recoverySequence)
     {
-        _overlay.Flash(text, false, _timings.NoticeHoldMs);
-        _noticeUntil = Environment.TickCount64 + _timings.NoticeHoldMs + OverlayFadeMs;
-        // The user's time to paste the waiting text starts when they are told,
-        // and the text is removed from the clipboard when that time is up.
-        if (recovery)
+        if (recoverySequence is long expected)
         {
-            _inserter.RecoveryAnnounced();
+            if (_inserter.ClipboardSequence == expected)
+                _inserter.RecoveryAnnounced();
+            else
+                text = expected == _lastRecoverySequence && CanCopyLastDictation
+                    ? "Clipboard replaced · check before using Copy last dictation"
+                    : "Clipboard replaced · check the destination";
             ScheduleRecoveryClear();
         }
+        _overlay.Flash(text, false, _timings.NoticeHoldMs);
+        _noticeUntil = Environment.TickCount64 + _timings.NoticeHoldMs + OverlayFadeMs;
     }
 
     // ----- Undelivered text and the last dictation (memory only, time-limited) -----
 
     /// <summary>Removes undelivered text from the clipboard once its time is up (the inserter decides whether it is).</summary>
-    private void ScheduleRecoveryClear()
+    private void ScheduleRecoveryClear(bool immediate = false)
     {
-        _ = Task.Delay(_timings.RecoveryClearMs + 50, _shutdown.Token).ContinueWith(async t =>
+        _ = Task.Delay(immediate ? 50 : _timings.RecoveryClearMs + 50, _shutdown.Token).ContinueWith(async t =>
         {
             if (t.IsCanceled) return;
             try
@@ -864,12 +864,13 @@ public sealed class DictationController : IDisposable
     }
 
     /// <summary>Keeps the last dictation in memory for a short while, for "Copy last dictation".</summary>
-    private void RememberLast(string text)
+    private void RememberLast(string text, long? recoverySequence)
     {
         long until = Environment.TickCount64 + _timings.LastDictationKeepMs;
         lock (_lock)
         {
             _lastText = text;
+            _lastRecoverySequence = recoverySequence;
             _lastTextUntil = until;
         }
         _ = Task.Delay(_timings.LastDictationKeepMs + 50, _shutdown.Token).ContinueWith(_ =>
@@ -901,22 +902,31 @@ public sealed class DictationController : IDisposable
     /// <summary>Distinguishes a stale menu selection from a clipboard failure that can be retried.</summary>
     public async Task<CopyLastResult> CopyLastDictationResultAsync()
     {
-        string? text;
-        lock (_lock) text = _lastText != null && Environment.TickCount64 < _lastTextUntil ? _lastText : null;
-        if (text == null) return CopyLastResult.Expired;
+        string text;
+        long? retained, written;
+        lock (_lock)
+        {
+            if (_lastText == null || Environment.TickCount64 >= _lastTextUntil) return CopyLastResult.Expired;
+            text = _lastText;
+            retained = _lastRecoverySequence;
+        }
         try
         {
-            if (!await _inserter.OfferAsync(text).ConfigureAwait(false)) return CopyLastResult.Failed;
+            var result = await _inserter.OfferLastAsync(text, retained).ConfigureAwait(false);
+            if (result.ClipboardNotRestored) ScheduleRecoveryClear(immediate: true);
+            written = result.RecoverySequence;
+            if (written == null) return CopyLastResult.Failed;
         }
         catch (Exception ex)
         {
             Logger.ErrorSummary("Copy last dictation failed", ex);
             return CopyLastResult.Failed;
         }
-        ScheduleRecoveryClear();
         lock (_lock)
         {
-            if (_recording == null) ShowNoticeLocked("Copied · last dictation in clipboard — press Ctrl+V", recovery: false);
+            if (_recording == null) ShowNoticeLocked("Copied · last dictation in clipboard — press Ctrl+V", written);
+            else ScheduleRecoveryClear();
+            if (_inserter.ClipboardSequence != written) return CopyLastResult.Failed;
         }
         return CopyLastResult.Copied;
     }

@@ -61,30 +61,47 @@ internal sealed class ClipboardOffer : IPasteOffer
     }
 
     /// <summary>The sequence check and write share a single open clipboard interval.</summary>
-    public static Task<long?> ChangeAsync(long expected, string? text) =>
-        ClipboardAccess.RunAsync<long?>(() =>
+    public static Task<ClipboardWrite> ChangeAsync(long expected, string? text, string? rollback,
+        Func<uint, IntPtr, IntPtr>? publish = null) =>
+        ClipboardAccess.RunAsync<ClipboardWrite>(() =>
         {
             var owner = new ClipboardOffer(text ?? "");
             owner._window = Win32.CreateMessageWindow(owner);
-            if (owner._window == IntPtr.Zero) return null;
+            if (owner._window == IntPtr.Zero) return default;
             try
             {
-                if (!owner.OpenClipboardWithRetry()) return null;
+                // Registration can fail even before we need the clipboard lock.
+                // Do not empty the original if we cannot mark the replacement.
+                var markers = text == null ? null : RegisterPrivacyFormats();
+                if (text != null && markers == null) return default;
+                if (!owner.OpenClipboardWithRetry()) return default;
+                ClipboardWriteStatus status = ClipboardWriteStatus.Published;
                 try
                 {
-                    if (NativeMethods.GetClipboardSequenceNumber() != expected) return null;
-                    if (!Win32.EmptyClipboard()) return null;
-                    if (text != null && (!PutPrivacyMarkers() || !PutText(text))) return null;
+                    if (NativeMethods.GetClipboardSequenceNumber() != expected || !Win32.EmptyClipboard()) return default;
+                    if (text != null && (!PutPrivacyMarkers(markers, publish) || !PutText(text, publish)))
+                    {
+                        // The lock still excludes other writers. Discard partial
+                        // markers, then restore only with all three privacy flags.
+                        Win32.InOwnReplace = true;
+                        status = Win32.EmptyClipboard() && (rollback == null ||
+                            (PutPrivacyMarkers(markers, publish) && PutText(rollback, publish)))
+                            ? ClipboardWriteStatus.Restored : ClipboardWriteStatus.Emptied;
+                    }
                 }
-                finally { Win32.CloseClipboard(); }
-                return owner.PublishedSequence();
+                finally
+                {
+                    Win32.InOwnReplace = false;
+                    Win32.CloseClipboard();
+                }
+                return owner.PublishedSequence() is long sequence ? new(status, sequence) : default;
             }
             finally
             {
                 Win32.DestroyWindow(owner._window);
                 Win32.Forget(owner._window);
             }
-        }, null, "Conditional clipboard write", write: true);
+        }, default, "Conditional clipboard write", write: true);
 
     public static async Task<IPasteOffer?> OpenAsync(string text, long? expected = null, string? previous = null)
     {
@@ -377,30 +394,36 @@ internal sealed class ClipboardOffer : IPasteOffer
     }
 
     /// <summary>Puts <paramref name="text"/> on the open clipboard as Unicode text.</summary>
-    private static bool PutText(string text)
+    private static bool PutText(string text, Func<uint, IntPtr, IntPtr>? publish = null)
     {
         IntPtr memory = Win32.CopyToGlobal(text);
         if (memory == IntPtr.Zero) return false;
-        if (Win32.SetClipboardData(Win32.CF_UNICODETEXT, memory) != IntPtr.Zero) return true;
+        if ((publish ?? Win32.SetClipboardData)(Win32.CF_UNICODETEXT, memory) != IntPtr.Zero) return true;
         Win32.GlobalFree(memory); // not taken by the clipboard
         return false;
     }
 
-    /// <summary>Marks the content so Windows clipboard history and cloud clipboard leave it out.</summary>
-    private static bool PutPrivacyMarkers()
+    private static (uint Id, int Value)[]? RegisterPrivacyFormats()
     {
-        foreach (var (format, value) in new[]
-                 {
-                     (ClipboardAccess.ExcludeFromMonitoring, 1),
-                     (ClipboardAccess.CanIncludeInHistory, 0),
-                     (ClipboardAccess.CanUploadToCloud, 0)
-                 })
+        var formats = new[]
         {
-            uint id = Win32.RegisterClipboardFormatW(format);
-            if (id == 0) return false;
+            (Id: Win32.RegisterClipboardFormatW(ClipboardAccess.ExcludeFromMonitoring), Value: 1),
+            (Id: Win32.RegisterClipboardFormatW(ClipboardAccess.CanIncludeInHistory), Value: 0),
+            (Id: Win32.RegisterClipboardFormatW(ClipboardAccess.CanUploadToCloud), Value: 0)
+        };
+        return formats.Any(marker => marker.Id == 0) ? null : formats;
+    }
+
+    /// <summary>Marks the content so Windows clipboard history and cloud clipboard leave it out.</summary>
+    private static bool PutPrivacyMarkers((uint Id, int Value)[]? formats = null, Func<uint, IntPtr, IntPtr>? publish = null)
+    {
+        formats ??= RegisterPrivacyFormats();
+        if (formats == null) return false;
+        foreach (var (id, value) in formats)
+        {
             IntPtr memory = Win32.CopyToGlobal(BitConverter.GetBytes(value));
             if (memory == IntPtr.Zero) return false;
-            if (Win32.SetClipboardData(id, memory) == IntPtr.Zero)
+            if ((publish ?? Win32.SetClipboardData)(id, memory) == IntPtr.Zero)
             {
                 Win32.GlobalFree(memory);
                 return false;

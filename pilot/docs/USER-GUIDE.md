@@ -41,7 +41,9 @@ If holding the keys is tiring, switch on **Hands-free** in Settings > Advanced. 
 | "Not inserted … press Ctrl+V" | The text could not be put in (for example Windows refused the keystrokes). It is on the clipboard: click where it should go and press Ctrl+V within 2 minutes |
 | "Focus moved. Press Ctrl+V" | You clicked into another window or field before the text was ready, so it was not typed there. Go back and press Ctrl+V |
 | "Partly typed. Check, then Ctrl+V" | Windows stopped accepting keystrokes part-way. Delete the partial text and press Ctrl+V |
-| "May have been inserted … check, then Ctrl+V" | The paste may not have gone in: no text field had the cursor, or Windows only partly accepted the keystrokes. Look first, so you do not paste it twice; if it is not there, click where it should go and press Ctrl+V |
+| "Check first. Use Copy last dictation" | Check the destination for a partial or complete paste. Save any newer clipboard contents. Use the tray action if you still need the dictation and confirm it succeeded before pasting |
+| "Clipboard changed. Check the destination" | The old paste advice no longer applies. Inspect the destination and clipboard before taking any action |
+| "Check it arrived. If not, Ctrl+V" | The paste may not have gone in: no text field had the cursor, or Windows only partly accepted the keystrokes. Look first, so you do not paste it twice; if it is not there, click where it should go and press Ctrl+V |
 | "Not pasted. Use Copy last dictation" | Something else was copied just as the text was being pasted, so WinDictate left the clipboard alone. Right-click the WinDictate icon next to the clock, choose **Copy last dictation** (within 2 minutes), then click where the text should go and press Ctrl+V |
 | "Use Copy last dictation" or "Partly typed. Use Copy last dictation" | Check for partial text first. Save anything you need on the clipboard, then choose **Copy last dictation** within two minutes to replace it. Check that the copy succeeded before pasting |
 | "Microphone disconnected" | The input stopped or sent no audio buffers for five seconds after opening. Check the device and try again |
@@ -50,7 +52,7 @@ If holding the keys is tiring, switch on **Hands-free** in Settings > Advanced. 
 
 ## The text went nowhere?
 
-A notice that says **May have been inserted** means you should check the destination before pressing Ctrl+V. A clipboard reader can make a paste look successful even if the text field missed it. If the clipboard changed, check what is in it first. You can recover a recent successful dictation or one interrupted by another copy through **Copy last dictation** in the tray menu for two minutes.
+A clipboard reader can make a paste look successful even if the text field missed it. Check the destination first. **Copy last dictation** is available for two minutes after processing, including when delivery failed. If several undelivered phrases are still together on the clipboard, choosing it keeps them together. After you copy something else, the tray action recovers only the most recent phrase.
 
 ## The tray icon
 

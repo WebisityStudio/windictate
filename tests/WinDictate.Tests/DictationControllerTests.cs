@@ -338,6 +338,78 @@ public sealed class DictationControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task ClipboardRecovery_FirstUnreadDictationCanBeCopiedAgain()
+    {
+        _target.PasteGoesNowhere = true;
+        await DictateAsync("B");
+        await WaitFor(() => _overlay.Calls.Any(c => c.StartsWith("notice:May have been inserted")), "B retained");
+        Assert.True(Controller.CanCopyLastDictation);
+        _target.UserCopies("my newer copy");
+        Assert.Equal(CopyLastResult.Copied, await Controller.CopyLastDictationResultAsync());
+        Assert.Equal("Text B. ", _target.Clipboard);
+        Controller.Dispose();
+        Assert.Equal("my newer copy", _target.Clipboard);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClipboardRecovery_TrayPreservesLatestCopyAndAccumulatedText(bool append)
+    {
+        _target.UserCopies("original");
+        await DictateAsync("A");
+        await WaitFor(() => OverlayShowed("flash:Inserted 2 words"), "A inserted");
+        _target.PasteGoesNowhere = true;
+        await DictateAsync("B");
+        await WaitFor(() => _overlay.Calls.Any(c => c.StartsWith("notice:May have been inserted")), "B retained");
+        if (append)
+        {
+            _target.InputBlocked = true;
+            await DictateAsync("C");
+            await WaitFor(() => _overlay.Calls.Any(c => c.Contains("2 dictations in clipboard")), "B+C retained");
+        }
+        long retained = _target.ClipboardSequence;
+        Assert.True(await Controller.CopyLastDictationAsync());
+        Assert.Equal(append ? "Text B. Text C. " : "Text B. ", _target.Clipboard);
+        Assert.Equal(retained, _target.ClipboardSequence);
+        Controller.Dispose();
+        Assert.Equal("original", _target.Clipboard);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClipboardRecovery_RechecksDeferredAdviceAfterAnotherCopy(bool expired)
+    {
+        if (expired) _timings = Fast with { LastDictationKeepMs = 300 };
+        var a = _speech.Hold("A");
+        await DictateAsync("A");
+        long c = await BeginAsync("C");
+        Controller.SetWorkstationLocked(true);
+        Controller.SetWorkstationLocked(false);
+        a.SetResult();
+        await WaitFor(() => Controller.CanCopyLastDictation, "A retained while recording C");
+        Assert.Equal("Text A. ", _target.Clipboard);
+        _target.UserCopies("unrelated");
+        if (expired)
+            await WaitFor(() => !Controller.CanCopyLastDictation, "A expired");
+        End(c, SessionEndReason.Cancelled);
+        await WaitFor(() => _overlay.Calls.Any(m => m.StartsWith("notice:Clipboard replaced")), "updated advice");
+        string message = Assert.Single(_overlay.Calls, m => m.StartsWith("notice:") && !m.Contains("Cancelled"));
+        string cue = UI.Indicators.IndicatorCues.ForResult(message["notice:".Length..], false).Text;
+        Assert.DoesNotContain("Ctrl+V", cue);
+        Assert.Equal(!expired, cue.Contains("Copy last dictation"));
+        Assert.Equal("unrelated", _target.Clipboard);
+        if (!expired)
+        {
+            Assert.True(await Controller.CopyLastDictationAsync());
+            Assert.Equal("Text A. ", _target.Clipboard);
+        }
+        Controller.Dispose();
+        Assert.Equal("unrelated", _target.Clipboard);
+    }
+
+    [Fact]
     public async Task ClipboardNotice_IsNotReplaced_ByALaterProblem_WhileRecording()
     {
         var a = _speech.Hold("A");

@@ -51,7 +51,10 @@ public sealed record InsertResult(
     int RecoveryCount = 0,              // CopiedOnly: how many dictations the clipboard now holds
     RecoveryReason Reason = RecoveryReason.None,
     bool ClipboardNotRestored = false,  // putting the user's clipboard back failed
-    bool TypedToSpareClipboard = false); // typed because the clipboard held something that could not be put back exactly
+    bool TypedToSpareClipboard = false) // typed because the clipboard held something that could not be put back exactly
+{
+    internal long? RecoverySequence { get; init; }
+}
 
 public enum SendResult
 {
@@ -130,6 +133,11 @@ public interface IPasteOffer : IDisposable
     Task<bool> KeepAsync();
 }
 
+/// <summary>A failed publication may still have emptied the clipboard. Only the
+/// sequence confirmed by its owner after close is safe to use for a retry.</summary>
+public enum ClipboardWriteStatus { Failed, Published, Restored, Emptied }
+public readonly record struct ClipboardWrite(ClipboardWriteStatus Status, long? Sequence);
+
 /// <summary>Operating-system primitives for inserting text (Windows: WindowsTextTarget).
 /// Clipboard calls may take a while; they are only made from worker threads.</summary>
 public interface ITextTarget
@@ -145,14 +153,15 @@ public interface ITextTarget
     Task<IPasteOffer?> OfferForPasteAsync(string text, long expected, string? previous) =>
         ClipboardSequence == expected ? OfferForPasteAsync(text) : Task.FromResult<IPasteOffer?>(null);
 
-    /// <summary>Write only over the observed copy. Returns the new sequence on success.</summary>
-    async Task<long?> ChangeClipboardAsync(long expected, string? text)
+    /// <summary>Write only over the observed copy. If publication fails after
+    /// emptying, try to put rollback back while still holding the clipboard.</summary>
+    async Task<ClipboardWrite> ChangeClipboardAsync(long expected, string? text, string? rollback)
     {
-        if (ClipboardSequence != expected) return null;
+        if (ClipboardSequence != expected) return default;
         bool changed = text == null
             ? await ClearClipboardAsync().ConfigureAwait(false)
             : await SetClipboardTextAsync(text).ConfigureAwait(false);
-        return changed ? ClipboardSequence : null;
+        return changed ? new(ClipboardWriteStatus.Published, ClipboardSequence) : default;
     }
 
     /// <summary>Puts text on the clipboard, marked so that Windows clipboard history
@@ -316,15 +325,28 @@ public sealed class TextInserter
     /// (the last dictation, from the tray menu). It is treated like undelivered
     /// text: protected briefly, then removed after <see cref="DefaultClearMs"/>.
     /// </summary>
-    public async Task<bool> OfferAsync(string text)
+    public async Task<bool> OfferAsync(string text) =>
+        (await OfferLastAsync(text, null).ConfigureAwait(false)).RecoverySequence != null;
+
+    internal long ClipboardSequence => _target.ClipboardSequence;
+
+    internal async Task<InsertResult> OfferLastAsync(string text, long? retained)
     {
+        long observed = ClipboardSequence;
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            var result = await StoreAsync(text, false, RecoveryReason.Requested).ConfigureAwait(false);
-            if (result.Outcome != InsertOutcome.CopiedOnly) return false;
-            RecoveryAnnounced();
-            return true;
+            // A live copy may contain several undelivered phrases. Don't replace it
+            // with just the last phrase, or overwrite a copy made while waiting.
+            if (retained == observed && _recoveryText != null && IsOurRecoveryOnClipboard())
+            {
+                _protected = true;
+                RecoveryAnnounced();
+                return Copied(RecoveryReason.Requested);
+            }
+            var result = await StoreAsync(text, false, RecoveryReason.Requested, observed).ConfigureAwait(false);
+            if (result.RecoverySequence.HasValue) RecoveryAnnounced();
+            return result;
         }
         finally
         {
@@ -355,19 +377,24 @@ public sealed class TextInserter
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (!await _target.WaitForWithdrawalsAsync().ConfigureAwait(false) || _recoveryText == null) return false;
+            if (!await _target.WaitForWithdrawalsAsync().ConfigureAwait(false) || !HasRecovery) return false;
             if (!IsOurRecoveryOnClipboard())
             {
                 ForgetRecovery(); // the user has copied something since: theirs now
                 return false;
             }
             long told = Math.Max(_recoveredAt, Volatile.Read(ref _announcedAt));
-            if (onlyIfExpired && _clock() - told < _clearMs) return false;
+            if (onlyIfExpired && _recoveryText != null && _clock() - told < _clearMs) return false;
 
-            var changed = await _target.ChangeClipboardAsync(_recoverySequence, _beforeRecovery?.Text).ConfigureAwait(false);
-            if (changed != null || !IsOurRecoveryOnClipboard()) ForgetRecovery();
-            else Logger.Warn("Could not remove an undelivered dictation from the clipboard");
-            return changed != null;
+            // On expiry retry the original, never a transcript that's due for removal.
+            string? original = _beforeRecovery?.Text;
+            var change = await _target.ChangeClipboardAsync(_recoverySequence, original, original).ConfigureAwait(false);
+            bool restored = change.Status is ClipboardWriteStatus.Published or ClipboardWriteStatus.Restored;
+            if (change.Status == ClipboardWriteStatus.Emptied && change.Sequence is long empty)
+                RetryOriginal(empty, _beforeRecovery);
+            if (restored || !IsOurRecoveryOnClipboard()) ForgetRecovery();
+            else Logger.Warn("Clipboard cleanup failed, will retry only over the same copy");
+            return restored;
         }
         finally
         {
@@ -391,13 +418,28 @@ public sealed class TextInserter
         if (!ours && reason != RecoveryReason.Requested && before is not { CanRestore: true })
             return new InsertResult(InsertOutcome.Lost, Reason: reason);
         string combined = append && _recoveryText != null ? Join(_recoveryText, text) : text;
-        long? written = await _target.ChangeClipboardAsync(expected, combined).ConfigureAwait(false);
-        if (written == null)
+        string? rollback = ours ? _recoveryText ?? before?.Text : before is { CanRestore: true } ? before.Text : null;
+        var change = await _target.ChangeClipboardAsync(expected, combined, rollback).ConfigureAwait(false);
+        if (change.Sequence is not long written)
             return _target.ClipboardSequence != expected ? ClipboardChanged : new InsertResult(InsertOutcome.Lost, Reason: reason);
 
-        TrackRecovery(combined, written.Value, before, protect: true, count: append ? _recoveryCount + 1 : 1);
-        return new InsertResult(InsertOutcome.CopiedOnly, OnClipboard: true, RecoveryCount: _recoveryCount, Reason: reason);
+        if (change.Status != ClipboardWriteStatus.Published)
+        {
+            if (change.Status == ClipboardWriteStatus.Emptied)
+                RetryOriginal(written, before);
+            else if (ours && _recoveryText != null)
+                _recoverySequence = written; // the protected group was put back
+            else ForgetRecovery();
+            return new InsertResult(InsertOutcome.Lost, Reason: reason,
+                ClipboardNotRestored: change.Status == ClipboardWriteStatus.Emptied);
+        }
+        TrackRecovery(combined, written, before, protect: true, count: append ? _recoveryCount + 1 : 1);
+        return Copied(reason);
     }
+
+    private InsertResult Copied(RecoveryReason reason) =>
+        new(InsertOutcome.CopiedOnly, OnClipboard: true, RecoveryCount: _recoveryCount, Reason: reason)
+            { RecoverySequence = _recoverySequence };
 
     private void TrackRecovery(string text, long sequence, ClipboardSnapshot? before, bool protect,
         int count = 1, bool retry = false)
@@ -521,7 +563,7 @@ public sealed class TextInserter
             return new InsertResult(InsertOutcome.Inserted, OnClipboard: ours, ClipboardNotRestored: true);
         if (!ours) return ClipboardChanged;
         if (interrupted) return new InsertResult(InsertOutcome.KeysHeld, OnClipboard: true);
-        return new InsertResult(InsertOutcome.CopiedOnly, OnClipboard: true, RecoveryCount: 1, Reason: sent switch
+        return Copied(sent switch
         {
             SendResult.TargetChanged => RecoveryReason.TargetChanged,
             SendResult.Partial => RecoveryReason.MaybePasted,
@@ -529,7 +571,17 @@ public sealed class TextInserter
         });
     }
 
-    private bool IsOurRecoveryOnClipboard() => _recoveryText != null && _target.ClipboardSequence == _recoverySequence;
+    // A failed rollback leaves no transcript, just an outstanding original copy.
+    private void RetryOriginal(long sequence, ClipboardSnapshot? before)
+    {
+        ForgetRecovery();
+        _beforeRecovery = before is { CanRestore: true } ? before : null;
+        _retryRestore = true;
+        _recoverySequence = sequence;
+    }
+
+    private bool HasRecovery => _recoveryText != null || _retryRestore;
+    private bool IsOurRecoveryOnClipboard() => HasRecovery && _target.ClipboardSequence == _recoverySequence;
 
     /// <summary>
     /// Whether undelivered text is on the clipboard and must not be replaced by a
@@ -560,6 +612,7 @@ public sealed class TextInserter
         _recoveryText = null;
         _recoveryCount = 0;
         _beforeRecovery = null;
+        _retryRestore = false;
         _protected = false;
     }
 

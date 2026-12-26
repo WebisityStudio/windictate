@@ -375,7 +375,7 @@ public static class BuildCommand
         var names = results.Select(r => (string?)r.Attribute("testName") ?? "").ToHashSet(StringComparer.Ordinal);
         const string guard = "WinDictate.Tests.PilotGuardTests.";
         // Review this floor when deliberately retiring tests. dotnet test can exit 0 on empty discovery.
-        if (results.Length < 448 || names.Count != results.Length || names.Any(string.IsNullOrWhiteSpace)
+        if (results.Length < 454 || names.Count != results.Length || names.Any(string.IsNullOrWhiteSpace)
             || !int.TryParse((string?)counters?.Attribute("total"), out int total) || total != results.Length
             || !int.TryParse((string?)counters?.Attribute("passed"), out int passed) || passed != results.Length
             || results.Any(r => (string?)r.Attribute("outcome") != "Passed")

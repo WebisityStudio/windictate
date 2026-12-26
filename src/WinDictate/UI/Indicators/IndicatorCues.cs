@@ -73,7 +73,12 @@ internal static class IndicatorCues
         if (Begins(text, "Partly typed") && text.Contains("Copy last dictation"))
             return Notice("Partly typed. Use Copy last dictation", NoticeKind.Warning);
         if (Begins(text, "Partly typed")) return Notice("Partly typed. Check, then Ctrl+V", NoticeKind.Warning);
-        if (Begins(text, "May have been inserted")) return Notice("Check it arrived. If not, Ctrl+V", NoticeKind.Warning);
+        if (Begins(text, "May have been inserted") || Begins(text, "Clipboard replaced"))
+        {
+            if (text.Contains("Copy last dictation")) return Notice("Check first. Use Copy last dictation", NoticeKind.Warning);
+            return Notice(text.Contains("Ctrl+V") ? "Check it arrived. If not, Ctrl+V"
+                : "Clipboard changed. Check the destination", NoticeKind.Warning);
+        }
         if (Begins(text, "Couldn't insert")) return Notice("Use Copy last dictation", NoticeKind.Warning);
         if (Begins(text, "Clipboard changed")) return Notice("Not pasted. Use Copy last dictation", NoticeKind.Warning);
         if (Begins(text, "Error")) return Notice("Something went wrong", NoticeKind.Warning);

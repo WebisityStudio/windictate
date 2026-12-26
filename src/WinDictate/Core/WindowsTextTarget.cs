@@ -9,7 +9,7 @@ namespace WinDictate.Core;
 /// physically held, because Ctrl+V would become Ctrl+Alt+V. Clipboard and
 /// transcript contents are never logged.
 /// </summary>
-internal sealed class WindowsTextTarget : ITextTarget
+internal sealed class WindowsTextTarget(Func<uint, IntPtr, IntPtr>? publish = null) : ITextTarget
 {
     public Task<bool> WaitForWithdrawalsAsync() => ClipboardOffer.WaitForWithdrawalsAsync();
 
@@ -18,8 +18,8 @@ internal sealed class WindowsTextTarget : ITextTarget
     public Task<IPasteOffer?> OfferForPasteAsync(string text, long expected, string? previous) =>
         ClipboardOffer.OpenAsync(text, expected, previous);
 
-    public Task<long?> ChangeClipboardAsync(long expected, string? text) =>
-        ClipboardOffer.ChangeAsync(expected, text);
+    public Task<ClipboardWrite> ChangeClipboardAsync(long expected, string? text, string? rollback) =>
+        ClipboardOffer.ChangeAsync(expected, text, rollback, publish);
 
     public Task<bool> SetClipboardTextAsync(string text) => ClipboardAccess.TrySetTextAsync(text);
 

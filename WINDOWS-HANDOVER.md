@@ -1,12 +1,12 @@
 # WinDictate 0.3.3 Windows handover
 
-**Release remains on hold pending a fresh Windows run.** [QA issue 1](https://github.com/WebisityStudio/windictate/issues/1) and its [evidence](https://github.com/WebisityStudio/windictate/tree/88399c0cb176cb0d7e71467a8f381bf2b8b8ac9f/test-evidence/0.3.3-windows-qa) cover `f932752`. That Windows run passed 386 portable tests, 32 of 33 desktop cases and 38 of 49 tooling tests. It exposed a stale clipboard sequence after close and a lost original copy while another program held the clipboard. The synthetic phrase passed four keywords but changed “the” to “a”. The microphone captured buffers without a confirmed human phrase.
+**This 0.3.3 pilot is for testing. Verify the exact build and complete the physical checks below before considering stable release.** [QA issue 1](https://github.com/WebisityStudio/windictate/issues/1) and its [evidence](https://github.com/WebisityStudio/windictate/tree/88399c0cb176cb0d7e71467a8f381bf2b8b8ac9f/test-evidence/0.3.3-windows-qa) cover `f932752`. That Windows run passed 386 portable tests, 32 of 33 desktop cases and 38 of 49 tooling tests. It exposed a stale clipboard sequence after close and a lost original copy while another program held the clipboard. The synthetic phrase passed four keywords but changed “the” to “a”. The microphone captured buffers without a confirmed human phrase.
 
 [Windows run 51930182453](https://github.com/WebisityStudio/windictate/actions/runs/51930182453) on `07b3345` passed 447 unit, 54 Python and 42 desktop tests, including the clipboard regressions and both Settings themes. Both installation rounds, upgrade and exit from the first-run notice passed. No microphone was connected. The synthetic transcript still changed “the” to “a”. Defender identified the control file in its output, but the workflow found no matching history entry and skipped both package scans. The ZIP had verified GitHub provenance. The executable was unsigned.
 
 [Baseline Windows run 51935030721](https://github.com/WebisityStudio/windictate/actions/runs/51935030721) on `6fa04c2` passed 447 portable, 55 Python and 42 desktop tests. Both Defender scans ran. Use invented text in a scratch document. Confirm the clipboard contents independently before pasting after a failure. Verify that Copy last dictation returns the most recent phrase.
 
-Use the full new revision supplied separately. The candidate changes audio buffers, model reads, test discovery, keyword assertions and release checks. Require fresh evidence for the new ZIP. Read [AGENTS.md](AGENTS.md) and the [workflow checks](.agents/skills/workflow/SKILL.md). Use a fresh test profile. Keep source, GitHub, existing installations and security settings unchanged.
+[Windows run 51949635198](https://github.com/WebisityStudio/windictate/actions/runs/51949635198) on `647dd5a` passed ten rounds before the latest clipboard fixes. The hosted runner had no microphone. Use the full new revision supplied separately. Require fresh evidence for the new ZIP. Read [AGENTS.md](AGENTS.md) and the [workflow checks](.agents/skills/workflow/SKILL.md). Use a fresh test profile. Keep source, GitHub, existing installations and security settings unchanged.
 
 ## 1. Establish the source and build
 
@@ -39,7 +39,7 @@ python -B -m tools.check_tools
 Assert-ToolSuccess 'Python checks'
 ```
 
-Record actual counts, skips and the first failing assertion. Expect 448 portable and 58 Python tests, including 14 preflight and 14 ReleaseKit cases. If Windows denies symlink creation with error 1314, the test simulates link metadata for that case. Leave Developer Mode unchanged. Continue independent checks if possible. Stop on a source mismatch or failed prerequisite.
+Record actual counts, skips and the first failing assertion. Expect 454 portable and 58 Python tests, including 14 preflight and 14 ReleaseKit cases. If Windows denies symlink creation with error 1314, the test simulates link metadata for that case. Leave Developer Mode unchanged. Continue independent checks if possible. Stop on a source mismatch or failed prerequisite.
 
 The PowerShell test uses simulated reports. For a hosted build inspect both `MALWARE-SCAN.txt` and `CI-VERIFICATION.md` from the matching run. Require confirmation of the specific control detection and zero exit codes for both the ZIP and unpacked folder. A successful workflow alone is insufficient. Scan with approved endpoint protection before running on a real PC.
 
@@ -111,6 +111,8 @@ Use invented text only. Follow the [manual test plan](pilot/docs/UAT-TEST-PLAN.m
 | Area | What to prove |
 |---|---|
 | Recording | Capture a spoken phrase with a real microphone in a test editor. Pause while holding the shortcut. The microphone must stop. Release the keys and require a fresh shortcut to restart. Esc discards speech. Check hands-free taps either side of the configured threshold, with a 400 ms minimum. |
+| Clipboard notices | If a paste is uncertain, check the editor first. While a recovery notice waits behind another recording, copy unrelated text. End recording and confirm the indicator no longer suggests Ctrl+V. After expiry it should offer no tray action. |
+| Copy last dictation | Insert A. Fail delivery of B and then C. Check the tray copy preserves B and C together. Copy unrelated text and deliberately choose the tray action again. It should recover C alone. Check the previous plain text returns on cleanup. |
 | Focus and lock | Switch between two test editors during recognition and during long typing. Lock and unlock between dictation and delivery. No automatic text should reach the second editor or a newly unlocked session. |
 | Clipboard | Test plain text, an image, rich text and a new formatted copy with the same words. Check delayed reads, a busy clipboard, recovery and expiry after two minutes. Preserve a newer copy. Record any retained transcript or formatting loss. Force failed delivery and confirm rich content survives until an explicit copy. |
 | Devices and privacy | Try a real USB input if available. Test unplugging during capture and the settings level check. If available, use a device simulator that opens and delivers no first buffer. Verify the session ends about five seconds after opening. Confirm a distinctive inserted word is absent from a fresh log event with matching time and word count. Inspect only test data. |

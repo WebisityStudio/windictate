@@ -213,6 +213,7 @@ public class IndicatorCuesTests
     [InlineData("Partly typed · full text in clipboard — check, then Ctrl+V", "Partly typed. Check, then Ctrl+V", NoticeKind.Warning)]
     [InlineData("Partly typed · 2 dictations in clipboard — check, then Ctrl+V", "Partly typed. Check, then Ctrl+V", NoticeKind.Warning)]
     [InlineData("May have been inserted · 12 words in clipboard — check, then Ctrl+V", "Check it arrived. If not, Ctrl+V", NoticeKind.Warning)]
+    [InlineData("May have been inserted · check before using Copy last dictation", "Check first. Use Copy last dictation", NoticeKind.Warning)]
     [InlineData("Microphone not responding", "Microphone not responding", NoticeKind.Warning)]
     [InlineData("Microphone disconnected", "Microphone disconnected", NoticeKind.Warning)]
     [InlineData("Speech model problem", "Speech model problem", NoticeKind.Warning)]
