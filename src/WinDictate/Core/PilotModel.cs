@@ -224,8 +224,9 @@ public static partial class PilotModel
         };
     }
 
+    // Model reads already supply the exact byte array or a 1 MiB hashing buffer.
     private static FileStream OpenReadOnly(string path) =>
-        new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1 << 20, FileOptions.SequentialScan);
+        new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.SequentialScan);
 
     private static ModelCheck VerifyStream(FileStream stream, long expectedSize, string expectedSha256)
     {

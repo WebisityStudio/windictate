@@ -80,6 +80,30 @@ public sealed class ParakeetCoreTests
     }
 
     [Fact]
+    public void TrimmedChunks_KeepTheOriginalOffsetsAndShareTheBufferForErasure()
+    {
+        var samples = new float[16_000 * 6];
+        Array.Fill(samples, 0.35f, 16_000, 64_000);
+        var speech = ParakeetAudio.TrimmedSamples(samples, padMs: 0);
+        Assert.Equal(16_000, speech.Offset);
+        Assert.Equal(64_000, speech.Count);
+
+        var chunks = ParakeetAudio.SplitSegments(speech, maxChunkSeconds: 2);
+        Assert.True(chunks.Count > 1);
+        int position = speech.Offset;
+        foreach (var chunk in chunks)
+        {
+            Assert.Same(samples, chunk.Array);
+            Assert.Equal(position, chunk.Offset);
+            Assert.InRange(chunk.Count, 1, 32_000);
+            position += chunk.Count;
+        }
+        Assert.Equal(80_000, position);
+        Array.Clear(samples);
+        Assert.All(chunks, c => Assert.False(c.AsSpan().ContainsAnyExcept(0f)));
+    }
+
+    [Fact]
     public void VocabularyAndDetokenizer_PreserveCurrencyPunctuationAndSpaces()
     {
         var vocab = ParakeetDecoder.LoadVocab(new[]

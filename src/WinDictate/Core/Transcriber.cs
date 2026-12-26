@@ -219,17 +219,16 @@ public sealed class Transcriber : ISpeechToText
             }
 
             float[] rawSamples = ParakeetAudio.ReadPcm16MonoWav(wav);
-            float[] trimmed = ParakeetAudio.TrimSilence(rawSamples);
             try
             {
-                if (trimmed.Length == 0) return "";
+                var trimmed = ParakeetAudio.TrimmedSamples(rawSamples);
+                if (trimmed.Count == 0) return "";
                 string raw = await Task.Run(() => RecognizeSamples(trimmed, ct), ct).ConfigureAwait(false);
                 return TranscriptText.Tidy(raw, settings.VocabularyHint);
             }
             finally
             {
                 Array.Clear(rawSamples);
-                if (!ReferenceEquals(trimmed, rawSamples)) Array.Clear(trimmed);
             }
         }
         finally
@@ -256,9 +255,9 @@ public sealed class Transcriber : ISpeechToText
         }
     }
 
-    private string RecognizeSamples(float[] samples, CancellationToken ct)
+    private string RecognizeSamples(ArraySegment<float> samples, CancellationToken ct)
     {
-        var chunks = ParakeetAudio.SplitLongAudio(samples);
+        var chunks = ParakeetAudio.SplitSegments(samples);
         if (chunks.Count == 1)
             return RecognizeChunk(chunks[0], ct);
 
@@ -281,120 +280,111 @@ public sealed class Transcriber : ISpeechToText
         if (n == 0) return "";
 
         // 1. Preprocessor: float[1, N] + int64[1] -> features float[1, 128, T], features_lens int64[1]
-        float[] waveBuf = chunk.Offset == 0 && chunk.Count == chunk.Array!.Length
-            ? chunk.Array
-            : chunk.ToArray();
-        try
+        // All slices share the original buffer, cleared after the last native call.
+        var waveTensor = new DenseTensor<float>(chunk.AsMemory(), new[] { 1, n });
+        var lenTensor = new DenseTensor<long>(new long[] { n }, new[] { 1 });
+
+        var prepInputs = new[]
         {
-            var waveTensor = new DenseTensor<float>(waveBuf, new[] { 1, n });
-            var lenTensor = new DenseTensor<long>(new long[] { n }, new[] { 1 });
+            NamedOnnxValue.CreateFromTensor("waveforms", waveTensor),
+            NamedOnnxValue.CreateFromTensor("waveforms_lens", lenTensor)
+        };
 
-            var prepInputs = new[]
-            {
-                NamedOnnxValue.CreateFromTensor("waveforms", waveTensor),
-                NamedOnnxValue.CreateFromTensor("waveforms_lens", lenTensor)
-            };
+        using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> prepOutputs = _preprocessor!.Run(prepInputs);
+        Tensor<float> features = prepOutputs.First(v => v.Name == "features").AsTensor<float>();
+        Tensor<long> featureLens = prepOutputs.First(v => v.Name == "features_lens").AsTensor<long>();
 
-            using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> prepOutputs = _preprocessor!.Run(prepInputs);
-            Tensor<float> features = prepOutputs.First(v => v.Name == "features").AsTensor<float>();
-            Tensor<long> featureLens = prepOutputs.First(v => v.Name == "features_lens").AsTensor<long>();
+        ct.ThrowIfCancellationRequested();
 
+        // 2. Encoder: audio_signal float[1, 128, T] + length int64[1] -> outputs float[1, D, T_enc], encoded_lengths int64[1]
+        var encInputs = new[]
+        {
+            NamedOnnxValue.CreateFromTensor("audio_signal", features),
+            NamedOnnxValue.CreateFromTensor("length", featureLens)
+        };
+
+        using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> encOutputs = _encoder!.Run(encInputs);
+        var encodedTensor = (DenseTensor<float>)encOutputs.First(v => v.Name == "outputs").AsTensor<float>();
+        long encodedLenLong = encOutputs.First(v => v.Name == "encoded_lengths").AsTensor<long>()[0];
+
+        int encDim = encodedTensor.Dimensions[1];
+        int encTime = encodedTensor.Dimensions[2];
+        int encodedLen = (int)Math.Min(encodedLenLong, encTime);
+        if (encodedLen <= 0) return "";
+
+        // 3. Greedy TDT decode loop over encoded frames [0..encodedLen)
+        ReadOnlySpan<float> encodedSpan = encodedTensor.Buffer.Span;
+        int vocabSize = vocab.Tokens.Length;
+        int blankIdx = vocab.BlankIndex;
+
+        int stateSize = _stateLayers * _stateHidden;
+        var state1 = new float[stateSize];
+        var state2 = new float[stateSize];
+        var stateDims = new[] { _stateLayers, 1, _stateHidden };
+
+        var frameBuf = new float[encDim];
+        var frameTensor = new DenseTensor<float>(frameBuf, new[] { 1, encDim, 1 });
+        var targetBuf = new int[1];
+        var targetTensor = new DenseTensor<int>(targetBuf, new[] { 1, 1 });
+        var targetLenTensor = new DenseTensor<int>(new[] { 1 }, new[] { 1 });
+        var state1Tensor = new DenseTensor<float>(state1, stateDims);
+        var state2Tensor = new DenseTensor<float>(state2, stateDims);
+        var decInputs = new[]
+        {
+            NamedOnnxValue.CreateFromTensor("encoder_outputs", frameTensor),
+            NamedOnnxValue.CreateFromTensor("targets", targetTensor),
+            NamedOnnxValue.CreateFromTensor("target_length", targetLenTensor),
+            NamedOnnxValue.CreateFromTensor("input_states_1", state1Tensor),
+            NamedOnnxValue.CreateFromTensor("input_states_2", state2Tensor)
+        };
+
+        var emittedIds = new List<int>(64);
+        int lastToken = blankIdx;
+        int t = 0;
+        int emittedAtFrame = 0;
+
+        while (t < encodedLen)
+        {
             ct.ThrowIfCancellationRequested();
 
-            // 2. Encoder: audio_signal float[1, 128, T] + length int64[1] -> outputs float[1, D, T_enc], encoded_lengths int64[1]
-            var encInputs = new[]
+            // Copy column t from [1, encDim, encTime] into [1, encDim, 1]
+            for (int d = 0; d < encDim; d++)
+                frameBuf[d] = encodedSpan[d * encTime + t];
+
+            targetBuf[0] = lastToken;
+
+            using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> decOutputs = _decoderJoint!.Run(decInputs);
+            var logitsTensor = (DenseTensor<float>)decOutputs.First(v => v.Name == "outputs").AsTensor<float>();
+            ReadOnlySpan<float> logits = logitsTensor.Buffer.Span;
+
+            int token = ParakeetDecoder.ArgMax(logits[..vocabSize]);
+            int step = logits.Length > vocabSize ? ParakeetDecoder.ArgMax(logits[vocabSize..]) : 0;
+
+            if (token != blankIdx)
             {
-                NamedOnnxValue.CreateFromTensor("audio_signal", features),
-                NamedOnnxValue.CreateFromTensor("length", featureLens)
-            };
+                var outState1 = (DenseTensor<float>)decOutputs.First(v => v.Name == "output_states_1").AsTensor<float>();
+                var outState2 = (DenseTensor<float>)decOutputs.First(v => v.Name == "output_states_2").AsTensor<float>();
+                outState1.Buffer.Span.CopyTo(state1);
+                outState2.Buffer.Span.CopyTo(state2);
 
-            using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> encOutputs = _encoder!.Run(encInputs);
-            var encodedTensor = (DenseTensor<float>)encOutputs.First(v => v.Name == "outputs").AsTensor<float>();
-            long encodedLenLong = encOutputs.First(v => v.Name == "encoded_lengths").AsTensor<long>()[0];
-
-            int encDim = encodedTensor.Dimensions[1];
-            int encTime = encodedTensor.Dimensions[2];
-            int encodedLen = (int)Math.Min(encodedLenLong, encTime);
-            if (encodedLen <= 0) return "";
-
-            // 3. Greedy TDT decode loop over encoded frames [0..encodedLen)
-            ReadOnlySpan<float> encodedSpan = encodedTensor.Buffer.Span;
-            int vocabSize = vocab.Tokens.Length;
-            int blankIdx = vocab.BlankIndex;
-
-            int stateSize = _stateLayers * _stateHidden;
-            var state1 = new float[stateSize];
-            var state2 = new float[stateSize];
-            var stateDims = new[] { _stateLayers, 1, _stateHidden };
-
-            var frameBuf = new float[encDim];
-            var frameTensor = new DenseTensor<float>(frameBuf, new[] { 1, encDim, 1 });
-            var targetBuf = new int[1];
-            var targetTensor = new DenseTensor<int>(targetBuf, new[] { 1, 1 });
-            var targetLenTensor = new DenseTensor<int>(new[] { 1 }, new[] { 1 });
-            var state1Tensor = new DenseTensor<float>(state1, stateDims);
-            var state2Tensor = new DenseTensor<float>(state2, stateDims);
-            var decInputs = new[]
-            {
-                NamedOnnxValue.CreateFromTensor("encoder_outputs", frameTensor),
-                NamedOnnxValue.CreateFromTensor("targets", targetTensor),
-                NamedOnnxValue.CreateFromTensor("target_length", targetLenTensor),
-                NamedOnnxValue.CreateFromTensor("input_states_1", state1Tensor),
-                NamedOnnxValue.CreateFromTensor("input_states_2", state2Tensor)
-            };
-
-            var emittedIds = new List<int>(64);
-            int lastToken = blankIdx;
-            int t = 0;
-            int emittedAtFrame = 0;
-
-            while (t < encodedLen)
-            {
-                ct.ThrowIfCancellationRequested();
-
-                // Copy column t from [1, encDim, encTime] into [1, encDim, 1]
-                for (int d = 0; d < encDim; d++)
-                    frameBuf[d] = encodedSpan[d * encTime + t];
-
-                targetBuf[0] = lastToken;
-
-                using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> decOutputs = _decoderJoint!.Run(decInputs);
-                var logitsTensor = (DenseTensor<float>)decOutputs.First(v => v.Name == "outputs").AsTensor<float>();
-                ReadOnlySpan<float> logits = logitsTensor.Buffer.Span;
-
-                int token = ParakeetDecoder.ArgMax(logits[..vocabSize]);
-                int step = logits.Length > vocabSize ? ParakeetDecoder.ArgMax(logits[vocabSize..]) : 0;
-
-                if (token != blankIdx)
-                {
-                    var outState1 = (DenseTensor<float>)decOutputs.First(v => v.Name == "output_states_1").AsTensor<float>();
-                    var outState2 = (DenseTensor<float>)decOutputs.First(v => v.Name == "output_states_2").AsTensor<float>();
-                    outState1.Buffer.Span.CopyTo(state1);
-                    outState2.Buffer.Span.CopyTo(state2);
-
-                    lastToken = token;
-                    emittedIds.Add(token);
-                    emittedAtFrame++;
-                }
-
-                if (step > 0)
-                {
-                    t += step;
-                    emittedAtFrame = 0;
-                }
-                else if (token == blankIdx || emittedAtFrame >= ParakeetDecoder.MaxTokensPerStep)
-                {
-                    t += 1;
-                    emittedAtFrame = 0;
-                }
+                lastToken = token;
+                emittedIds.Add(token);
+                emittedAtFrame++;
             }
 
-            return ParakeetDecoder.DecodeTokens(emittedIds, vocab);
+            if (step > 0)
+            {
+                t += step;
+                emittedAtFrame = 0;
+            }
+            else if (token == blankIdx || emittedAtFrame >= ParakeetDecoder.MaxTokensPerStep)
+            {
+                t += 1;
+                emittedAtFrame = 0;
+            }
         }
-        finally
-        {
-            if (!ReferenceEquals(waveBuf, chunk.Array)) Array.Clear(waveBuf);
-        }
+
+        return ParakeetDecoder.DecodeTokens(emittedIds, vocab);
     }
 
     private void DisposeSessionsLocked()

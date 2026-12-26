@@ -111,6 +111,12 @@ public static class ParakeetAudio
     /// </summary>
     public static float[] TrimSilence(float[] samples, int sampleRate = ExpectedSampleRate, int padMs = 200)
     {
+        var trimmed = TrimmedSamples(samples, sampleRate, padMs);
+        return trimmed.Count == samples.Length ? samples : trimmed.ToArray();
+    }
+
+    internal static ArraySegment<float> TrimmedSamples(float[] samples, int sampleRate = ExpectedSampleRate, int padMs = 200)
+    {
         int frameLen = Math.Max(1, sampleRate / 50); // 20 ms frames
         int frameCount = samples.Length / frameLen;
         if (frameCount < 4) return samples;
@@ -149,12 +155,7 @@ public static class ParakeetAudio
         int padSamples = (int)(sampleRate * (padMs / 1000.0));
         int startSample = Math.Max(0, firstVoiced * frameLen - padSamples);
         int endSample = Math.Min(samples.Length, (lastVoiced + 1) * frameLen + padSamples);
-        if (startSample == 0 && endSample == samples.Length) return samples;
-
-        int len = endSample - startSample;
-        var trimmed = new float[len];
-        Array.Copy(samples, startSample, trimmed, 0, len);
-        return trimmed;
+        return new ArraySegment<float>(samples, startSample, endSample - startSample);
     }
 
     /// <summary>
@@ -165,19 +166,25 @@ public static class ParakeetAudio
     public static IReadOnlyList<ArraySegment<float>> SplitLongAudio(
         float[] samples, int sampleRate = ExpectedSampleRate, int maxChunkSeconds = MaxChunkSeconds)
     {
+        return SplitSegments(samples, sampleRate, maxChunkSeconds);
+    }
+
+    internal static IReadOnlyList<ArraySegment<float>> SplitSegments(
+        ArraySegment<float> samples, int sampleRate = ExpectedSampleRate, int maxChunkSeconds = MaxChunkSeconds)
+    {
         int maxSamples = Math.Max(sampleRate, maxChunkSeconds * sampleRate);
-        if (samples.Length <= maxSamples)
-            return new[] { new ArraySegment<float>(samples, 0, samples.Length) };
+        if (samples.Count <= maxSamples)
+            return new[] { samples };
 
         var chunks = new List<ArraySegment<float>>();
         int window = Math.Max(1, sampleRate / 5); // 200 ms RMS-like window
         int offset = 0;
-        while (offset < samples.Length)
+        while (offset < samples.Count)
         {
-            int remaining = samples.Length - offset;
+            int remaining = samples.Count - offset;
             if (remaining <= maxSamples)
             {
-                chunks.Add(new ArraySegment<float>(samples, offset, remaining));
+                chunks.Add(samples.Slice(offset, remaining));
                 break;
             }
 
@@ -198,7 +205,7 @@ public static class ParakeetAudio
                 }
             }
 
-            chunks.Add(new ArraySegment<float>(samples, offset, bestSplit - offset));
+            chunks.Add(samples.Slice(offset, bestSplit - offset));
             offset = bestSplit;
         }
         return chunks;
