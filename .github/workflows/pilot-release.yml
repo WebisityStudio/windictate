@@ -87,12 +87,15 @@ jobs:
           $synth.SetOutputToWaveFile($wav, $format)
           $synth.Rate = -1
           $synth.Speak('Please send the quarterly report to the finance team by Friday.')
+          $voice = $synth.Voice.Name
           $synth.Dispose()
-          "Voice: $((New-Object System.Speech.Synthesis.SpeechSynthesizer).Voice.Name), $((Get-Item $wav).Length) bytes"
+          "Voice: $voice, $((Get-Item $wav).Length) bytes"
 
       - name: Windows smoke tests and offline transcription with the packaged engine and model
         shell: pwsh
         env:
+          WINDICTATE_UI_SMOKE_DISPOSABLE: '1'
+          PILOT_SMOKE_REQUIRED: '1'
           PILOT_RUNTIME_DIR: ${{ steps.pkg.outputs.runtime }}
         run: |
           $env:PILOT_SPEECH_WAV = Join-Path $env:RUNNER_TEMP 'pilot-speech.wav'
@@ -136,9 +139,13 @@ jobs:
           }
           Start-Sleep 15   # idle, as a user would leave it
           curl.exe -s -o NUL https://example.com   # control: proves the audit records connections
+          if ($proc.HasExited) { throw 'WinDictate exited before the idle audit finished' }
           $exit = Start-Process -FilePath $exe -ArgumentList '--exit' -Wait -PassThru
           if ($exit.ExitCode -ne 0) { throw "--exit returned $($exit.ExitCode)" }
           if (-not $proc.WaitForExit(10000)) { throw 'WinDictate.exe did not exit' }
+          if ($proc.ExitCode -ne 0 -or -not (Test-LogHas 'Exit requested \(--exit\)')) {
+            throw "WinDictate did not confirm a clean requested exit (code $($proc.ExitCode))"
+          }
           Start-Sleep 3
           $events = @()
           try {
@@ -229,9 +236,12 @@ jobs:
               if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }
               throw "installed program did not start completely (round $round); exited: $($proc.HasExited)"
             }
+            Assert (-not $proc.HasExited) "program exited before --exit (round $round)"
             $exit = Start-Process (Join-Path $dest 'WinDictate.exe') -ArgumentList '--exit' -Wait -PassThru
             Assert ($exit.ExitCode -eq 0) "--exit failed (round $round, exit code $($exit.ExitCode))"
             Assert ($proc.WaitForExit(10000)) 'program did not exit'
+            Assert ($proc.ExitCode -eq 0) "program exited with code $($proc.ExitCode) (round $round)"
+            Assert (Test-LogHas 'Exit requested \(--exit\)') "program did not acknowledge --exit (round $round)"
             if ($round -eq 1) {
               # Upgrade check: a stale file from an older install must be removed by an in-place reinstall.
               $stale = Join-Path $dest 'stale-upgrade-check.tmp'
@@ -290,14 +300,16 @@ jobs:
             Write-Host "Changing Defender's settings failed: $($_.Exception.Message)"
           }
           $after = Get-MpPreference
-          if (@($after.ExclusionPath | Where-Object { $_ }).Count -gt 0 -or $after.DisableArchiveScanning) {
-            Write-Inconclusive 'the runner''s scan exclusions could not be removed, so a clean result would prove nothing.' "Exclusions still set: [$(@($after.ExclusionPath) -join ', ')]; archive scanning disabled: $($after.DisableArchiveScanning)"
+          $remaining = @($after.ExclusionPath) + @($after.ExclusionExtension) + @($after.ExclusionProcess)
+          $count = @($remaining | Where-Object { $_ }).Count
+          if (-not $after -or $count -gt 0 -or $after.DisableArchiveScanning -ne $false) {
+            Write-Inconclusive 'the scanner settings could not be verified.' "Remaining exclusions: $count. Archive scanning disabled: $($after.DisableArchiveScanning)"
             return
           }
           $update = & $mp -SignatureUpdate 2>&1 | Out-String
           # Control: the industry-standard harmless test file must be detected, or a clean result means nothing.
           # (Assembled at run time so the string never appears in the repository or the source snapshot.)
-          $controlDir = Join-Path $env:RUNNER_TEMP 'av-control'
+          $controlDir = Join-Path $env:RUNNER_TEMP ("av-control-" + [guid]::NewGuid())
           New-Item -ItemType Directory -Force $controlDir | Out-Null
           $control = Join-Path $controlDir 'control.txt'
           $controlCode = 'none'
@@ -306,16 +318,22 @@ jobs:
           try {
             [IO.File]::WriteAllText($control, ('X5O!P%@AP[4\PZX54(P^)7CC)7}' + '$EICAR-STANDARD-ANTIVIRUS-TEST-' + 'FILE!$H+H*'))
           } catch {
-            $controlResult = "blocked by real-time protection as it was written ($($_.Exception.GetType().Name))"
+            $controlScan = "Control write failed: $($_.Exception.GetType().Name)"
           }
-          if (-not $controlResult) {
-            if (Test-Path $control) {
-              $controlScan = & $mp -Scan -ScanType 3 -File $control -DisableRemediation 2>&1 | Out-String
-              $controlCode = $LASTEXITCODE
-              if ($controlCode -eq 2) { $controlResult = 'detected by the scan (exit code 2)' }
-            } else {
-              $controlResult = 'removed by real-time protection as soon as it was written'
+          if (Test-Path -LiteralPath $control -PathType Leaf) {
+            $controlScan = & $mp -Scan -ScanType 3 -File $control -DisableRemediation 2>&1 | Out-String
+            $controlCode = $LASTEXITCODE
+          }
+          # File loss and scan error codes alone cannot establish a detection.
+          for ($i = 0; $i -lt 6; $i++) {
+            $detections = @(Get-MpThreatDetection -ErrorAction SilentlyContinue | Where-Object {
+              $_.Resources -contains "file:_$control" -or $_.Resources -contains "file:$control"
+            })
+            if ($detections.Count) {
+              $controlResult = 'confirmed by Defender for this control file'
+              break
             }
+            Start-Sleep 1
           }
           Remove-Item $controlDir -Recurse -Force -ErrorAction SilentlyContinue
           if (-not $controlResult) {

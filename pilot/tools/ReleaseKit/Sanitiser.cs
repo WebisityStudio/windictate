@@ -20,7 +20,7 @@ public static class Sanitiser
 {
     private static readonly string[] TextExtensions =
     {
-        ".md", ".txt", ".json", ".csv", ".ps1", ".sh", ".cs", ".xaml", ".csproj", ".props", ".targets", ".sln",
+        ".md", ".txt", ".json", ".csv", ".ps1", ".sh", ".py", ".cs", ".xaml", ".csproj", ".props", ".targets", ".sln",
         ".yml", ".yaml", ".config", ".manifest", ".xml", ".editorconfig", ".gitignore", ".gitattributes", ".resx"
     };
 
@@ -50,13 +50,31 @@ public static class Sanitiser
         return findings.Any(f => f.Blocking) ? 1 : 0;
     }
 
-    public static List<Finding> Scan(string root, string? denyFile, IReadOnlySet<string>? verifiedModelBinaries = null)
+    internal static string[] ReadPrivateTerms(string? denyFile)
     {
-        var allowedHosts = AllowedHosts(root);
+        if (denyFile == null) return [];
+        string[] terms;
+        try
+        {
+            terms = File.ReadAllLines(denyFile, new UTF8Encoding(false, true))
+                .Select(line => line.Trim()).Where(line => line.Length > 0 && !line.StartsWith('#')).ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            throw new ReleaseException("Cannot read the requested --deny-file. Supply a readable text file.");
+        }
+        if (terms.Length == 0 || terms.Any(term => term.Length < 2))
+            throw new ReleaseException("--deny-file must list one or more terms of at least two characters each.");
+        return terms;
+    }
+
+    public static List<Finding> Scan(string root, string? denyFile, IReadOnlySet<string>? verifiedModelBinaries = null) =>
+        ScanWithTerms(root, ReadPrivateTerms(denyFile), verifiedModelBinaries);
+
+    internal static List<Finding> ScanWithTerms(string root, string[] privateTerms, IReadOnlySet<string>? verifiedModelBinaries = null)
+    {
+        var allowedHosts = AllowedHosts();
         var pinnedModels = verifiedModelBinaries == null ? PinnedModelBinaries() : null;
-        string[] privateTerms = denyFile != null && File.Exists(denyFile)
-            ? File.ReadAllLines(denyFile).Select(l => l.Trim()).Where(l => l.Length >= 2 && !l.StartsWith('#')).ToArray()
-            : Array.Empty<string>();
         PrivateTermCount = privateTerms.Length;
         var machineMarkers = new[] { Environment.UserName, Environment.MachineName }
             .Where(m => !string.IsNullOrWhiteSpace(m) && m.Length >= 4 && !m.Equals("runner", StringComparison.OrdinalIgnoreCase))
@@ -68,15 +86,14 @@ public static class Sanitiser
         foreach (string file in Hashing.Files(root))
         {
             string full = Path.Combine(root, file.Replace('/', Path.DirectorySeparatorChar));
-            CheckName(file, findings);
+            string displayPath = CheckName(file, findings, privateTerms);
             if (file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             {
                 using var zip = ZipFile.OpenRead(full);
-                foreach (var entry in zip.Entries.Where(e => e.Length > 0))
+                foreach (var entry in zip.Entries)
                 {
-                    string inner = $"{file}!/{entry.FullName}";
-                    CheckName(inner, findings);
-                    if (!IsText(entry.FullName)) continue;
+                    string inner = CheckName($"{displayPath}!/{entry.FullName}", findings, privateTerms);
+                    if (entry.Length == 0 || !IsText(entry.FullName)) continue;
                     using var reader = new StreamReader(entry.Open(), Encoding.UTF8);
                     ScanText(inner, reader.ReadToEnd(), findings, allowedHosts, privateTerms, machineMarkers);
                     ArchiveEntriesScanned++;
@@ -84,11 +101,11 @@ public static class Sanitiser
             }
             else if (IsText(file))
             {
-                ScanText(file, File.ReadAllText(full), findings, allowedHosts, privateTerms, machineMarkers);
+                ScanText(displayPath, File.ReadAllText(full), findings, allowedHosts, privateTerms, machineMarkers);
             }
             else if (!IsVerifiedModelBinary(file, full, verifiedModelBinaries, pinnedModels))
             {
-                ScanBinary(file, full, findings, privateTerms, machineMarkers);
+                ScanBinary(displayPath, full, findings, privateTerms, machineMarkers);
             }
             FilesScanned++;
         }
@@ -101,15 +118,19 @@ public static class Sanitiser
 
     private static bool IsText(string name) =>
         TextExtensions.Any(e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase)) ||
-        Path.GetFileName(name) is "LICENSE" or "README" or "global.json";
+        Path.GetFileName(name) is "LICENSE" or "README";
 
-    private static void CheckName(string file, List<Finding> findings)
+    private static string CheckName(string file, List<Finding> findings, string[] privateTerms)
     {
-        string name = Path.GetFileName(file);
-        bool generatedAssets = file.EndsWith(".deps.json", StringComparison.Ordinal);
+        string name = Path.GetFileName(file.Replace('\\', '/'));
+        bool privatePath = privateTerms.Any(term => file.Contains(term, StringComparison.OrdinalIgnoreCase));
+        string displayPath = privatePath ? "[path withheld]" : file;
+        if (privatePath)
+            findings.Add(new Finding(displayPath, 0, "Private term in path", "[term withheld]", Blocking: true));
         if (SensitiveNames.Any(n => name.Equals(n, StringComparison.OrdinalIgnoreCase)) ||
-            (!generatedAssets && SensitiveExtensions.Any(e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase))))
-            findings.Add(new Finding(file, 0, "Sensitive file name", name, Blocking: true));
+            SensitiveExtensions.Any(e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase)))
+            findings.Add(new Finding(displayPath, 0, "Sensitive file name", privatePath ? "[withheld]" : name, Blocking: true));
+        return displayPath;
     }
 
     /// <summary>Third-party licence and notice texts are public documents: their contents are reported but never block.</summary>
@@ -133,8 +154,18 @@ public static class Sanitiser
         {
             string line = lines[i];
             int n = i + 1;
+            // A second match on this line (e.g. a keyword or address) could disclose the same term.
+            bool containsTerm = privateTerms.Any(term => line.Contains(term, StringComparison.OrdinalIgnoreCase));
+            if (containsTerm && privateTerms.Any(term => Regex.IsMatch(line, $@"(?i)(?<![A-Za-z0-9]){Regex.Escape(term)}(?![A-Za-z0-9])")))
+            {
+                findings.Add(new Finding(file, n, "Private term (supplied at build time)", "[term withheld]", Blocking: true));
+                continue;
+            }
+            bool machineName = machineMarkers.Any(marker => line.Contains(marker, StringComparison.OrdinalIgnoreCase));
+            bool credential = Secret.IsMatch(line);
             void Add(string category, string excerpt, bool blocking, string? note = null) =>
-                findings.Add(new Finding(file, n, category, Short(excerpt), blocking && !thirdParty && !scanner,
+                findings.Add(new Finding(file, n, category, machineName || credential || containsTerm ? "[withheld]" : Short(excerpt),
+                    blocking && !thirdParty && !scanner,
                     thirdParty ? "third-party licence text (public)" : scanner ? "scanner or guard definition" : note));
 
             foreach (Match m in WindowsHome.Matches(line)) Add("Personal Windows path", m.Value, true);
@@ -152,13 +183,9 @@ public static class Sanitiser
                 bool known = allowedHosts.Contains(host) || allowedHosts.Any(h => host.EndsWith("." + h, StringComparison.Ordinal));
                 if (!known) Add("Web address outside the reviewed public hosts", m.Value, true);
             }
-            foreach (Match m in Secret.Matches(line)) Add("Credential-like string", Redact(m.Value), true);
-            foreach (string term in privateTerms)
-                if (Regex.IsMatch(line, $@"(?i)(?<![A-Za-z0-9]){Regex.Escape(term)}(?![A-Za-z0-9])"))
-                    findings.Add(new Finding(file, n, "Private term (supplied at build time)", "[term withheld]", Blocking: true));
-            foreach (string marker in machineMarkers)
-                if (line.Contains(marker, StringComparison.OrdinalIgnoreCase))
-                    findings.Add(new Finding(file, n, "Build machine user or computer name", "[name withheld]", Blocking: !thirdParty));
+            if (credential) Add("Credential-like string", "[withheld]", true);
+            if (machineName)
+                findings.Add(new Finding(file, n, "Build machine user or computer name", "[name withheld]", Blocking: !thirdParty));
             foreach (Match m in Keyword.Matches(line))
                 Add("Keyword for review: " + m.Value.ToLowerInvariant(), line.Trim(), false, "reviewed: see context");
         }
@@ -231,15 +258,11 @@ public static class Sanitiser
         }
     }
 
-    private static HashSet<string> AllowedHosts(string root)
+    private static HashSet<string> AllowedHosts()
     {
-        // The reviewed list travels with the source; fall back to the repository copy.
-        string? list = new[]
-        {
-            Path.Combine(BuildCommand.FindRoot(), "pilot", "sanitise-allowed-hosts.txt"),
-        }.FirstOrDefault(File.Exists);
+        string list = Path.Combine(BuildCommand.FindRoot(), "pilot", "sanitise-allowed-hosts.txt");
         var hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (list != null)
+        if (File.Exists(list))
             foreach (string line in File.ReadAllLines(list))
                 if (line.Trim() is { Length: > 0 } h && !h.StartsWith('#')) hosts.Add(h);
         return hosts;
@@ -275,7 +298,7 @@ public static class Sanitiser
         sb.AppendLine();
         sb.AppendLine("## Keywords for review");
         sb.AppendLine();
-        sb.AppendLine("Every line containing one of the brief's search words, outside third-party texts. None is a credential: they are .NET cancellation tokens, the guard tests that forbid API keys, and the documents explaining that this build has none.");
+        sb.AppendLine("Review these matches in context. Lines containing private terms are reported only as blocking findings. Third-party licence texts are excluded.");
         sb.AppendLine();
         foreach (var f in findings.Where(f => f.Category.StartsWith("Keyword", StringComparison.Ordinal) && f.Note != "third-party licence text (public)")
                      .OrderBy(f => f.File, StringComparer.Ordinal).ThenBy(f => f.Line))
@@ -284,6 +307,4 @@ public static class Sanitiser
     }
 
     private static string Short(string value) => value.Length <= 140 ? value : value[..137] + "...";
-
-    private static string Redact(string value) => value.Length <= 8 ? "[redacted]" : value[..4] + "…[redacted]";
 }

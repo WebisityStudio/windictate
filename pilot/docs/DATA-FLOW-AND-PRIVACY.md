@@ -8,7 +8,7 @@ WinDictate Restricted Pilot {{VERSION}}. Everything below happens on the user's 
 |---|---|---|---|
 | Microphone audio | Process memory | While the shortcut is held (or, with the optional hands-free setting, until it is pressed again), until recognition ends; then overwritten | Never |
 | Transcript | Process memory; the target application | Until inserted; the last one stays in memory for 2 minutes for "Copy last dictation" | Never by WinDictate (the user saves it in the target application) |
-| Clipboard | Windows clipboard | Milliseconds during a paste; undelivered text up to 2 minutes | No (excluded from clipboard history and cloud clipboard) |
+| Clipboard | Windows clipboard | During paste or recovery. Cleanup attempted after two minutes and at exit | WinDictate requests exclusion from history and cloud sync. Other programs can still read the clipboard |
 | Settings | `%LOCALAPPDATA%\WinDictate\settings.json` | Until uninstalled | Yes: preferences only, no dictated content |
 | Log | `%LOCALAPPDATA%\WinDictate\windictate.log` | Rotated at 1 MB, one older copy kept | Yes: operational events only |
 | Speech model | Program folder | Until uninstalled | Yes: read-only, shipped in the package |
@@ -35,18 +35,18 @@ Dictations still in the queue when WinDictate exits are discarded.
 
 | Situation | What happens |
 |---|---|
-| Paste (default) | The current clipboard is read; the transcript is offered on the clipboard with Windows' delayed rendering, so Windows tells WinDictate the moment an application reads it; Ctrl+V is sent; once the application has read the text (plus 0.3 s for apps that read several formats), the previous content is put back, unless something else has replaced the transcript in the meantime. A busy application therefore never pastes the user's earlier clipboard content instead of the dictation |
-| Paste that nothing reads within 2 s | Usually the cursor was not in a text field. The transcript stays on the clipboard as undelivered text, with a notice to check and press Ctrl+V; it is removed after 2 minutes like any undelivered text |
-| Clipboard holds a picture, files, formatted text or anything besides plain text | WinDictate cannot restore that exactly, so it types the text instead and does not touch the clipboard |
+| Paste (default) | WinDictate offers the transcript using delayed rendering. Before sending Ctrl+V it checks the window, input readiness and clipboard ownership. A read triggers an attempt to restore the previous plain text after a short delay. A read alone cannot prove insertion |
+| Paste that nothing reads within 2 s | The notice asks the user to check before pasting. The transcript is retained for recovery if WinDictate still owns the clipboard |
+| Clipboard holds pictures, files or formatted text | WinDictate tries typing first. If insertion fails, recovery can replace that content and cannot restore its formatting or files |
 | Clipboard cannot be read | Text is typed instead |
 | Another program reads the clipboard before the paste (for example a clipboard manager) | The paste's own read cannot be seen; the previous content is put back after 1.5 s |
-| Something new is copied before the paste has read the transcript | The new content is left alone, never overwritten. The transcript was not pasted; the notice says so, and **Copy last dictation** has it for 2 minutes (memory only) |
+| Another program replaces the offer | WinDictate checks ownership before sending and restoring. If it detects a change before confirmation, check the destination and use **Copy last dictation** within two minutes if needed. Windows cannot make checking and sending one indivisible operation |
 | Type mode (setting) | The clipboard is never used, unless insertion fails |
-| Insertion fails (focus moved, keys held, input blocked, PC locked since the dictation) | The text is left on the clipboard and a notice says "Press Ctrl+V". Later dictations leave it alone for 30 s. After 2 minutes it is removed and the previous plain-text content is put back (or the clipboard is cleared). If the user copies something else meanwhile, WinDictate leaves the clipboard alone |
-| WinDictate exits | Any undelivered text still on the clipboard is removed |
-| Every clipboard write | Marked with `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0` and `CanUploadToCloudClipboard = 0`, so Windows clipboard history (Win+V) and cloud clipboard leave it out. Well-behaved clipboard managers honour the same marker |
+| Insertion fails (changed focus, held keys, blocked input or workstation lock) | WinDictate tries to keep the text for manual paste. For 30 seconds it protects that copy from subsequent pastes. After two minutes from retention or the recovery notice, whichever is later, it tries up to three times to restore previous plain text or clear the clipboard. A changed clipboard is left alone |
+| WinDictate exits | During normal exit it tries to clean up retained text. If another application holds the clipboard, or WinDictate crashes, the text can remain |
+| Every clipboard write | Marked with `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0` and `CanUploadToCloudClipboard = 0` to request exclusion from Windows history and cloud sync. Clipboard managers can ignore these markers |
 
-The previous clipboard content is held in memory only for the moment of the paste, and is never logged.
+The previous plain text can remain in memory through the recovery period and cleanup retries. After a failed cleanup, recovery state can remain until replaced, cleared or the app exits. WinDictate does not log the contents.
 
 ## Settings
 

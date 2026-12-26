@@ -90,6 +90,7 @@ public sealed class DictationController : IDisposable
     private volatile AppSettings _settings; // private snapshot; replaced, never mutated
 
     private readonly object _lock = new();
+    private bool _disposed;
     private Session? _recording;      // the session being recorded, if any
     private int _inFlight;            // ended sessions not yet fully processed
     private string? _pipelineStatus;  // latest status of the queue while it is busy
@@ -132,7 +133,7 @@ public sealed class DictationController : IDisposable
     }
 
     /// <summary>Starts loading the model in the background. Call after subscribing to <see cref="StatusChanged"/>.</summary>
-    public void Start() => StartWarmUp();
+    public void Start() => _ = Task.Run(WarmUpModelAsync);
 
     public void UpdateSettings(AppSettings settings) => _settings = settings.Clone();
 
@@ -165,9 +166,6 @@ public sealed class DictationController : IDisposable
 
     // ----- Model warm-up (thread pool: the UI thread must never wait for it) -----
 
-    /// <summary>Checks and loads the fixed model on the thread pool.</summary>
-    private void StartWarmUp() => _ = Task.Run(WarmUpModelAsync);
-
     private async Task WarmUpModelAsync()
     {
         try
@@ -198,6 +196,7 @@ public sealed class DictationController : IDisposable
         Session? stale;
         lock (_lock)
         {
+            if (_disposed) return;
             stale = _recording; // the monitor always ends a session before the next starts
             _recording = session;
             // Someone is dictating, so the system is awake and unlocked (the hotkey
@@ -313,6 +312,8 @@ public sealed class DictationController : IDisposable
     private void ShowListeningIfDueLocked(Session session)
     {
         if (!session.OverlayDue || !session.CaptureStarted || session.ListeningShown) return;
+        // A new indicator replaces the previous notice. Its clipboard deadline is separate.
+        _noticeUntil = 0;
         session.ListeningShown = true;
         _overlay.ShowListening(session.Target.Window, session.Hint);
     }
@@ -371,7 +372,6 @@ public sealed class DictationController : IDisposable
             session.Ended = true;
             session.EndReason = reason;
             session.HeldMs = session.Held.ElapsedMilliseconds;
-            session.CapturedBeforeEnd = session.CaptureStarted;
             session.Epoch = _contextEpoch;
             _inFlight++;
             // Queued here, under the lock, so the queue order is the order spoken.
@@ -455,7 +455,7 @@ public sealed class DictationController : IDisposable
             SessionFeedback("Cancelled · hotkey interrupted");
             return null;
         }
-        if (!session.CapturedBeforeEnd)
+        if (!session.CaptureStarted)
         {
             // Released before the microphone delivered any audio (a slow Bluetooth
             // headset): there is nothing to transcribe, so say why.
@@ -503,6 +503,7 @@ public sealed class DictationController : IDisposable
                     job = await finishing.ConfigureAwait(false);
                     if (job != null)
                     {
+                        ct.ThrowIfCancellationRequested();
                         job.Text = await TranscribeAsync(job, ct).ConfigureAwait(false);
                         if (job.Text.Length == 0)
                         {
@@ -538,6 +539,18 @@ public sealed class DictationController : IDisposable
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        finally
+        {
+            // Shutdown can interrupt the reader with completed or still-closing recordings queued.
+            while (_recorded.Reader.TryRead(out var pending))
+            {
+                try
+                {
+                    if (await pending.ConfigureAwait(false) is { } abandoned) Forget(abandoned.Recording);
+                }
+                catch (Exception ex) { Logger.ErrorSummary("Discarding queued recording failed", ex); }
+            }
+        }
     }
 
     private async Task<string> TranscribeAsync(Job job, CancellationToken ct)
@@ -553,7 +566,6 @@ public sealed class DictationController : IDisposable
         string text;
         using (var wav = new MemoryStream(job.Recording.WavBytes, 0, job.Recording.WavBytes.Length, writable: false, publiclyVisible: true))
             text = await _speech.TranscribeAsync(wav, job.Settings, ct).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(text)) return "";
         // The raw local transcript is used directly: there is no cleanup step in this build.
         return TranscriptText.ForInsertion(text, job.Settings.AddTrailingSpace);
     }
@@ -598,13 +610,17 @@ public sealed class DictationController : IDisposable
             if (readiness == Readiness.Ready)
             {
                 PipelineStatus("Inserting…");
-                var result = await _inserter.InsertAsync(job.Text, InsertOptions.From(job.Settings), job.Target, job.StartedAt).ConfigureAwait(false);
+                var result = await _inserter.InsertAsync(job.Text, InsertOptions.From(job.Settings), job.Target,
+                    job.StartedAt, () => !ct.IsCancellationRequested && CheckReadiness(job) == Readiness.Ready).ConfigureAwait(false);
                 if (result.Outcome != InsertOutcome.KeysHeld)
                 {
                     Report(job, result);
                     return;
                 }
-                readiness = Readiness.KeysHeld; // a key went down just before sending: wait again
+                if (result.OnClipboard) ScheduleRecoveryClear();
+                ct.ThrowIfCancellationRequested();
+                readiness = CheckReadiness(job);
+                if (readiness == Readiness.Ready) readiness = Readiness.KeysHeld;
             }
 
             if (readiness == Readiness.ContextChanged)
@@ -795,7 +811,15 @@ public sealed class DictationController : IDisposable
         _ = Task.Delay(_timings.RecoveryClearMs + 50, _shutdown.Token).ContinueWith(async t =>
         {
             if (t.IsCanceled) return;
-            try { await _inserter.ClearExpiredRecoveryAsync().ConfigureAwait(false); }
+            try
+            {
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    if (attempt > 0) await Task.Delay(500, _shutdown.Token).ConfigureAwait(false);
+                    if (await _inserter.ClearExpiredRecoveryAsync().ConfigureAwait(false)) break;
+                }
+            }
+            catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { }
             catch (Exception ex) { Logger.Warn($"Clearing an undelivered dictation failed: {ex.GetType().Name}"); }
         }, TaskScheduler.Default);
     }
@@ -850,14 +874,7 @@ public sealed class DictationController : IDisposable
     }
 
     /// <summary>Feedback about a session that just ended; dropped if a newer recording already owns the overlay.</summary>
-    private void SessionFeedback(string text)
-    {
-        lock (_lock)
-        {
-            if (_recording != null || NoticeShowingLocked) return;
-            _overlay.Flash(text, false, _timings.FlashHoldMs);
-        }
-    }
+    private void SessionFeedback(string text) => PipelineFlash(text, false);
 
     /// <summary>A session ended with nothing to say (quick tap): go back to the queue's status, or hide.</summary>
     private void SessionDone()
@@ -875,7 +892,6 @@ public sealed class DictationController : IDisposable
         lock (_lock)
         {
             session.Ended = true;
-            session.EndReason = SessionEndReason.Cancelled;
         }
         session.DisposeTimers();
         CloseWhenOpened(session.MicTask);
@@ -886,7 +902,7 @@ public sealed class DictationController : IDisposable
         _ = micTask.ContinueWith(t =>
         {
             if (t.Status != TaskStatus.RanToCompletion || t.Result == null) return;
-            try { t.Result.Stop(); } catch { }
+            try { Forget(t.Result.Stop()); } catch (Exception ex) { Logger.ErrorSummary("Closing microphone failed", ex); }
             t.Result.Dispose();
         }, TaskScheduler.Default);
 
@@ -896,6 +912,8 @@ public sealed class DictationController : IDisposable
         int unfinished;
         lock (_lock)
         {
+            if (_disposed) return;
+            _disposed = true;
             session = _recording;
             _recording = null;
             unfinished = _inFlight;
@@ -947,7 +965,6 @@ public sealed class DictationController : IDisposable
         public volatile bool Ended;
         public volatile bool ListeningShown;
         public bool CaptureStarted;
-        public bool CapturedBeforeEnd;
         public bool OverlayDue;
         public bool MicFailed;
         public bool MicFailureShown;

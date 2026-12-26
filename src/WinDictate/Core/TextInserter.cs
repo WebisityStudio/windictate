@@ -8,11 +8,10 @@ namespace WinDictate.Core;
 /// </summary>
 public readonly record struct InsertionTarget(IntPtr Window, IntPtr Focus)
 {
-    /// <summary>True when <paramref name="current"/> is still the same place. Parts that were not known are not compared.</summary>
+    /// <summary>True when <paramref name="current"/> is still the same place. A known original window is required. Control identity is best effort.</summary>
     public bool Matches(InsertionTarget current)
     {
-        if (Window == IntPtr.Zero) return true;
-        if (current.Window != Window) return false;
+        if (Window == IntPtr.Zero || current.Window != Window) return false;
         return Focus == IntPtr.Zero || current.Focus == IntPtr.Zero || current.Focus == Focus;
     }
 }
@@ -114,6 +113,12 @@ public interface IPasteOffer : IDisposable
     /// <summary>Call just before sending Ctrl+V: reads from then on count as the paste.</summary>
     void PasteSent();
 
+    /// <summary>Whether the paste offer still owns the clipboard immediately before dispatch.</summary>
+    bool? IsCurrent => null; // null for targets that only support sequence checks
+
+    /// <summary>Sequence captured under the clipboard lock on a successful render, keep or replacement.</summary>
+    long? WrittenSequence => null;
+
     /// <summary>Waits up to <paramref name="timeoutMs"/> for the paste to read the text.</summary>
     Task<PasteRead> WaitForReadAsync(int timeoutMs);
 
@@ -132,6 +137,20 @@ public interface ITextTarget
     /// <summary>Offers text on the clipboard for one paste (see <see cref="IPasteOffer"/>);
     /// null if the clipboard cannot be taken.</summary>
     Task<IPasteOffer?> OfferForPasteAsync(string text);
+
+    /// <summary>Platforms supporting atomic checks validate the snapshot again under the clipboard lock.</summary>
+    Task<IPasteOffer?> OfferForPasteAsync(string text, long expected, string? previous) =>
+        ClipboardSequence == expected ? OfferForPasteAsync(text) : Task.FromResult<IPasteOffer?>(null);
+
+    /// <summary>Write only over the observed copy. Returns the new sequence on success.</summary>
+    async Task<long?> ChangeClipboardAsync(long expected, string? text)
+    {
+        if (ClipboardSequence != expected) return null;
+        bool changed = text == null
+            ? await ClearClipboardAsync().ConfigureAwait(false)
+            : await SetClipboardTextAsync(text).ConfigureAwait(false);
+        return changed ? ClipboardSequence : null;
+    }
 
     /// <summary>Puts text on the clipboard, marked so that Windows clipboard history
     /// and cloud clipboard leave it out.</summary>
@@ -155,6 +174,9 @@ public interface ITextTarget
 
     /// <summary>Types the text as Unicode keystrokes, unless a modifier key is held.</summary>
     SendResult TypeText(string text, InsertionTarget target);
+
+    SendResult TypeText(string text, InsertionTarget target, Func<bool> ready) =>
+        ready() ? TypeText(text, target) : SendResult.KeysHeld;
 }
 
 public sealed record InsertOptions(bool TypeMode, int ClipboardRestoreDelayMs)
@@ -179,7 +201,7 @@ public sealed record InsertOptions(bool TypeMode, int ClipboardRestoreDelayMs)
 /// the transcript is typed instead and the clipboard is not touched at all. If
 /// the clipboard cannot be set, the transcript is typed as well (never paste
 /// whatever was there). "type" mode: synthesised Unicode key events; the
-/// clipboard is never used. Clipboard contents are held in memory only and never
+/// clipboard is only used on failure or for an explicit copy. Clipboard contents are held in memory only and never
 /// logged; everything WinDictate puts on the clipboard is marked so that Windows
 /// clipboard history and cloud clipboard leave it out.
 ///
@@ -228,10 +250,8 @@ public sealed class TextInserter
     private ClipboardSnapshot? _beforeRecovery; // what the clipboard held before the recovery text, if it can be put back
     private bool _protected;        // later dictations still leave the recovery text alone
 
-    // The user's own clipboard, captured before a paste that was refused because a
-    // key went down. A retry restores this if the clipboard still holds the
-    // transcript, rather than mistaking the transcript for the user's content.
-    private (string ForText, ClipboardSnapshot Previous)? _savedPrevious;
+    // The offer remained on the clipboard after an interrupted send and failed restoration.
+    private bool _retryRestore;
 
     public TextInserter(ITextTarget target, Func<int, Task>? delay = null,
         int protectMs = DefaultProtectMs, int clearMs = DefaultClearMs, Func<long>? clock = null)
@@ -245,8 +265,11 @@ public sealed class TextInserter
 
     /// <param name="startedAt">When this dictation was started (hotkey down), on the
     /// inserter's clock. Leave out for "just now".</param>
-    public async Task<InsertResult> InsertAsync(string text, InsertOptions options, InsertionTarget target,
-        long startedAt = long.MaxValue)
+    public Task<InsertResult> InsertAsync(string text, InsertOptions options, InsertionTarget target,
+        long startedAt = long.MaxValue) => InsertAsync(text, options, target, startedAt, static () => true);
+
+    internal async Task<InsertResult> InsertAsync(string text, InsertOptions options, InsertionTarget target,
+        long startedAt, Func<bool> ready)
     {
         await _gate.WaitAsync().ConfigureAwait(false);
         try
@@ -256,8 +279,8 @@ public sealed class TextInserter
             // would briefly replace it, and putting it back races with apps that
             // read the clipboard late.
             return options.TypeMode || protect
-                ? await TypeAsync(text, target, protect, spareClipboard: false).ConfigureAwait(false)
-                : await PasteAsync(text, options, target).ConfigureAwait(false);
+                ? await TypeAsync(text, target, protect, spareClipboard: false, ready).ConfigureAwait(false)
+                : await PasteAsync(text, options, target, ready).ConfigureAwait(false);
         }
         finally
         {
@@ -277,13 +300,7 @@ public sealed class TextInserter
         try
         {
             bool append = RecoveryIsProtected(startedAt);
-            ClipboardSnapshot? before = append ? null : await _target.ReadClipboardAsync().ConfigureAwait(false);
-            // A paste refused because a key went down can leave this transcript on the clipboard
-            // (when putting the user's content back failed): what goes back later is the user's
-            // copy saved then, not the transcript.
-            if (before != null && _savedPrevious is { } saved && saved.ForText == text && (!before.Readable || before.Text == text))
-                before = saved.Previous;
-            return await KeepForRecoveryAsync(text, append, reason, before).ConfigureAwait(false);
+            return await StoreAsync(text, append, reason).ConfigureAwait(false);
         }
         finally
         {
@@ -301,8 +318,7 @@ public sealed class TextInserter
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            ClipboardSnapshot before = await _target.ReadClipboardAsync().ConfigureAwait(false);
-            var result = await KeepForRecoveryAsync(text, false, RecoveryReason.Requested, before).ConfigureAwait(false);
+            var result = await StoreAsync(text, false, RecoveryReason.Requested).ConfigureAwait(false);
             if (result.Outcome != InsertOutcome.CopiedOnly) return false;
             RecoveryAnnounced();
             return true;
@@ -345,13 +361,10 @@ public sealed class TextInserter
             long told = Math.Max(_recoveredAt, Volatile.Read(ref _announcedAt));
             if (onlyIfExpired && _clock() - told < _clearMs) return false;
 
-            ClipboardSnapshot? before = _beforeRecovery;
-            ForgetRecovery();
-            bool done = before is { CanRestore: true, Text: not null }
-                ? await _target.SetClipboardTextAsync(before.Text).ConfigureAwait(false)
-                : await _target.ClearClipboardAsync().ConfigureAwait(false);
-            if (!done) Logger.Warn("Could not remove an undelivered dictation from the clipboard");
-            return done;
+            var changed = await _target.ChangeClipboardAsync(_recoverySequence, _beforeRecovery?.Text).ConfigureAwait(false);
+            if (changed != null || !IsOurRecoveryOnClipboard()) ForgetRecovery();
+            else Logger.Warn("Could not remove an undelivered dictation from the clipboard");
+            return changed != null;
         }
         finally
         {
@@ -359,162 +372,131 @@ public sealed class TextInserter
         }
     }
 
-    /// <param name="appendToRecovery">Whether the protected text is still on the clipboard,
-    /// decided before this insertion's own clipboard write (which changes the sequence number).</param>
-    /// <param name="before">What the clipboard held before this insertion touched it, if known.</param>
-    private async Task<InsertResult> KeepForRecoveryAsync(string text, bool appendToRecovery, RecoveryReason reason,
-        ClipboardSnapshot? before)
+    private static readonly InsertResult ClipboardChanged = new(InsertOutcome.Lost, Reason: RecoveryReason.ClipboardChanged);
+
+    private async Task<InsertResult> StoreAsync(string text, bool append, RecoveryReason reason, long? observed = null)
     {
-        _savedPrevious = null;
-        string combined = text;
-        int count = 1;
-        ClipboardSnapshot? restoreLater = before;
-        if (appendToRecovery && _recoveryText != null)
-        {
-            combined = Join(_recoveryText, text);
-            count = _recoveryCount + 1;
-            restoreLater = _beforeRecovery;
-        }
-        else if (before != null && _recoveryText != null && IsOurRecoveryOnClipboard())
-        {
-            // Replacing our own older recovery text: what goes back later is what preceded it.
-            restoreLater = _beforeRecovery;
-        }
+        long expected = observed ?? _target.ClipboardSequence;
+        if (observed.HasValue && _target.ClipboardSequence != expected) return ClipboardChanged;
+        bool ours = IsOurRecoveryOnClipboard();
+        if (append && !ours) return ClipboardChanged;
+        ClipboardSnapshot? before = ours ? _beforeRecovery : await _target.ReadClipboardAsync().ConfigureAwait(false);
+        string combined = append && _recoveryText != null ? Join(_recoveryText, text) : text;
+        long? written = await _target.ChangeClipboardAsync(expected, combined).ConfigureAwait(false);
+        if (written == null)
+            return _target.ClipboardSequence != expected ? ClipboardChanged : new InsertResult(InsertOutcome.Lost, Reason: reason);
 
-        if (!await _target.SetClipboardTextAsync(combined).ConfigureAwait(false))
-            return new InsertResult(InsertOutcome.Lost, Reason: reason);
+        TrackRecovery(combined, written.Value, before, protect: true, count: append ? _recoveryCount + 1 : 1);
+        return new InsertResult(InsertOutcome.CopiedOnly, OnClipboard: true, RecoveryCount: _recoveryCount, Reason: reason);
+    }
 
-        _recoveryText = combined;
+    private void TrackRecovery(string text, long sequence, ClipboardSnapshot? before, bool protect,
+        int count = 1, bool retry = false)
+    {
+        _recoveryText = text;
         _recoveryCount = count;
-        _recoverySequence = _target.ClipboardSequence;
+        _recoverySequence = sequence;
         _recoveredAt = _clock();
-        _beforeRecovery = restoreLater is { CanRestore: true } ? restoreLater : null;
-        _protected = true;
-        return new InsertResult(InsertOutcome.CopiedOnly, OnClipboard: true, RecoveryCount: count, Reason: reason);
+        _beforeRecovery = before is { CanRestore: true } ? before : null;
+        _protected = protect;
+        _retryRestore = retry;
     }
 
-    private async Task<InsertResult> TypeAsync(string text, InsertionTarget target, bool protect, bool spareClipboard)
+    private async Task<InsertResult> TypeAsync(string text, InsertionTarget target, bool protect, bool spareClipboard,
+        Func<bool> ready, long? observed = null)
     {
-        if (!target.Matches(_target.CurrentTarget()))
-            return await KeepForRecoveryAsync(text, protect, RecoveryReason.TargetChanged, await BeforeAsync(protect)).ConfigureAwait(false);
-
-        switch (_target.TypeText(text, target))
+        long sequence = observed ?? _target.ClipboardSequence;
+        var sent = target.Matches(_target.CurrentTarget())
+            ? _target.TypeText(text, target, ready) : SendResult.TargetChanged;
+        if (sent == SendResult.KeysHeld) return new InsertResult(InsertOutcome.KeysHeld);
+        if (sent == SendResult.Sent)
+            return new InsertResult(InsertOutcome.Inserted, Typed: true, EarlierTextKept: protect,
+                TypedToSpareClipboard: spareClipboard);
+        return await StoreAsync(text, protect, sent switch
         {
-            case SendResult.TargetChanged:
-                return await KeepForRecoveryAsync(text, protect, RecoveryReason.TargetChanged, await BeforeAsync(protect)).ConfigureAwait(false);
-            case SendResult.KeysHeld:
-                return new InsertResult(InsertOutcome.KeysHeld);
-            case SendResult.Failed:
-                return await KeepForRecoveryAsync(text, protect, RecoveryReason.NotDelivered, await BeforeAsync(protect)).ConfigureAwait(false);
-            case SendResult.Partial:
-                return await KeepForRecoveryAsync(text, protect, RecoveryReason.PartlyTyped, await BeforeAsync(protect)).ConfigureAwait(false);
-        }
-
-        _savedPrevious = null;
-        return new InsertResult(InsertOutcome.Inserted, Typed: true, EarlierTextKept: protect,
-            TypedToSpareClipboard: spareClipboard);
+            SendResult.TargetChanged => RecoveryReason.TargetChanged,
+            SendResult.Partial => RecoveryReason.PartlyTyped,
+            _ => RecoveryReason.NotDelivered
+        }, sequence).ConfigureAwait(false);
     }
 
-    /// <summary>The clipboard before a recovery write, unless the recovery text is appended to.</summary>
-    private async Task<ClipboardSnapshot?> BeforeAsync(bool appending) =>
-        appending ? null : await _target.ReadClipboardAsync().ConfigureAwait(false);
-
-    private async Task<InsertResult> PasteAsync(string text, InsertOptions options, InsertionTarget target)
+    private async Task<InsertResult> PasteAsync(string text, InsertOptions options, InsertionTarget target, Func<bool> ready)
     {
-        ClipboardSnapshot current = await _target.ReadClipboardAsync().ConfigureAwait(false);
-        ClipboardSnapshot previous = current;
-        // A retry after a key was held: if the clipboard still holds the transcript
-        // (putting the user's content back failed) or cannot be read, the user's
-        // content is the copy saved the first time. If it holds anything else, the
-        // user has copied something new since, and that is what goes back.
-        if (_savedPrevious is { } saved && saved.ForText == text && (!current.Readable || current.Text == text))
-            previous = saved.Previous;
-        _savedPrevious = (text, previous);
+        long sequence = _target.ClipboardSequence;
+        var current = await _target.ReadClipboardAsync().ConfigureAwait(false);
+        if (!current.CanRestore)
+            return await TypeAsync(text, target, false, true, ready, sequence).ConfigureAwait(false);
 
-        if (!previous.CanRestore)
-        {
-            // Pasting would lose what is on the clipboard (or it cannot even be read):
-            // type the text instead and leave the clipboard exactly as it is.
-            return await TypeAsync(text, target, protect: false, spareClipboard: true).ConfigureAwait(false);
-        }
-
-        bool recoveryUnderneath = IsOurRecoveryOnClipboard();
-        // If this paste fails, what goes back on the clipboard later is the user's own
-        // content: when older undelivered text is underneath, what preceded that.
-        ClipboardSnapshot? usersContent = recoveryUnderneath ? _beforeRecovery : previous;
-
-        using IPasteOffer? offer = await _target.OfferForPasteAsync(text).ConfigureAwait(false);
+        bool underneath = IsOurRecoveryOnClipboard();
+        var original = underneath ? _beforeRecovery : current;
+        bool retry = underneath && _retryRestore;
+        var previous = retry ? original : current;
+        using var offer = await _target.OfferForPasteAsync(text, sequence, current.Text).ConfigureAwait(false);
         if (offer == null)
+            return await TypeAsync(text, target, false, false, ready, sequence).ConfigureAwait(false);
+
+        long offered = _target.ClipboardSequence;
+        bool sameTarget = target.Matches(_target.CurrentTarget());
+        bool canSend = ready();
+        // A readiness check may wait for the controller lock while focus moves.
+        sameTarget = sameTarget && target.Matches(_target.CurrentTarget());
+        // A clipboard manager may render our delayed offer and increment the sequence.
+        if (!(offer.IsCurrent ?? (_target.ClipboardSequence == offered))) return ClipboardChanged;
+        SendResult sent;
+        if (!canSend) sent = SendResult.KeysHeld;
+        else if (!sameTarget) sent = SendResult.TargetChanged;
+        else
         {
-            // Ctrl+V would paste whatever is on the clipboard now: type the text instead.
-            return await TypeAsync(text, target, protect: false, spareClipboard: false).ConfigureAwait(false);
+            offer.PasteSent();
+            sent = _target.SendPaste();
         }
 
-        if (!target.Matches(_target.CurrentTarget()))
-            return await KeepForRecoveryAsync(text, false, RecoveryReason.TargetChanged, usersContent).ConfigureAwait(false);
+        if (sent == SendResult.Sent)
+        {
+            var read = await offer.WaitForReadAsync(PasteReadTimeoutMs).ConfigureAwait(false);
+            if (read == PasteRead.Replaced) return ClipboardChanged;
+            if (read == PasteRead.NotRead) sent = SendResult.Partial;
+            else
+                await _delay(read == PasteRead.Read ? Math.Clamp(options.ClipboardRestoreDelayMs, 50, 1000)
+                    : UnseenPasteRestoreMs).ConfigureAwait(false);
+        }
 
-        offer.PasteSent();
-        var sent = _target.SendPaste();
-        if (sent == SendResult.KeysHeld)
+        // The offer owns the clipboard. Retain it in place, never rewrite over a newer copy.
+        bool interrupted = sent == SendResult.KeysHeld;
+        bool recover = !interrupted && sent != SendResult.Sent;
+        if (!recover)
         {
-            // Nothing was pasted. Put the user's content back now; if this restore
-            // fails, the retry still has the saved copy.
-            ReplaceResult back = await offer.ReplaceWithAsync(previous.Text).ConfigureAwait(false);
-            AfterRestore(back, recoveryUnderneath);
-            return new InsertResult(InsertOutcome.KeysHeld);
+            var restored = await offer.ReplaceWithAsync(previous?.Text).ConfigureAwait(false);
+            if (restored != ReplaceResult.Failed)
+            {
+                if (underneath)
+                {
+                    if (!retry && restored == ReplaceResult.Replaced && offer.WrittenSequence is long written)
+                        _recoverySequence = written;
+                    else ForgetRecovery();
+                }
+                if (interrupted && restored == ReplaceResult.LeftAlone) return ClipboardChanged;
+                return new InsertResult(interrupted ? InsertOutcome.KeysHeld : InsertOutcome.Inserted);
+            }
         }
-        if (sent == SendResult.Partial)
-            return await KeepForRecoveryAsync(text, false, RecoveryReason.MaybePasted, usersContent).ConfigureAwait(false);
-        if (sent != SendResult.Sent)
-            return await KeepForRecoveryAsync(text, false, RecoveryReason.NotDelivered, usersContent).ConfigureAwait(false);
-        _savedPrevious = null;
 
-        // Put the user's clipboard back only once the application has taken the text:
-        // a busy application that reads the clipboard late must never paste the
-        // user's earlier content instead of the dictation.
-        PasteRead read = await offer.WaitForReadAsync(PasteReadTimeoutMs).ConfigureAwait(false);
-        if (read == PasteRead.Replaced)
+        bool kept = await offer.KeepAsync().ConfigureAwait(false);
+        // A reader can hold the clipboard open after rendering. Its lock may block both
+        // restoration and KeepAsync, but we still owe cleanup for that exact copy.
+        long? published = offer.WrittenSequence;
+        long retained = published ?? offered;
+        bool ours = (kept || published.HasValue) && offer.IsCurrent != false && _target.ClipboardSequence == retained;
+        if (ours) TrackRecovery(text, retained, original, protect: recover, retry: interrupted);
+        if (!recover && !interrupted)
+            return new InsertResult(InsertOutcome.Inserted, OnClipboard: ours, ClipboardNotRestored: true);
+        if (!ours) return ClipboardChanged;
+        if (interrupted) return new InsertResult(InsertOutcome.KeysHeld, OnClipboard: true);
+        return new InsertResult(InsertOutcome.CopiedOnly, OnClipboard: true, RecoveryCount: 1, Reason: sent switch
         {
-            // Something new was put on the clipboard before the paste read the text: the paste
-            // cannot have taken the dictation, and what is there now must not be overwritten.
-            // The caller offers the dictation another way (Copy last dictation).
-            AfterRestore(ReplaceResult.LeftAlone, recoveryUnderneath);
-            return new InsertResult(InsertOutcome.Lost, Reason: RecoveryReason.ClipboardChanged);
-        }
-        if (read == PasteRead.NotRead)
-        {
-            // Nothing took the text: most likely no text field had the cursor. It stays on
-            // the clipboard like any undelivered dictation (removed after its time).
-            return await KeepForRecoveryAsync(text, false, RecoveryReason.MaybePasted, usersContent).ConfigureAwait(false);
-        }
-        // A moment more, for applications that read several formats one after another.
-        await _delay(read == PasteRead.Read ? Math.Clamp(options.ClipboardRestoreDelayMs, 50, 1000) : UnseenPasteRestoreMs).ConfigureAwait(false);
-        ReplaceResult restore = await offer.ReplaceWithAsync(previous.Text).ConfigureAwait(false);
-        AfterRestore(restore, recoveryUnderneath);
-        bool restored = restore != ReplaceResult.Failed;
-        if (!restored)
-        {
-            // The transcript is still on the clipboard (it has been read, so it is ordinary
-            // text there). Treat it like undelivered text so that it is removed (and the
-            // user's text put back) when its time is up, but do not make later dictations
-            // work around it. If something else replaces it first, that is left alone.
-            await offer.KeepAsync().ConfigureAwait(false);
-            _recoveryText = text;
-            _recoveryCount = 1;
-            _recoverySequence = _target.ClipboardSequence;
-            _recoveredAt = _clock();
-            _beforeRecovery = usersContent;
-            _protected = false;
-        }
-        return new InsertResult(InsertOutcome.Inserted, OnClipboard: !restored, ClipboardNotRestored: !restored);
-    }
-
-    /// <summary>Keeps track of older undelivered text that a paste put back (or lost).</summary>
-    private void AfterRestore(ReplaceResult result, bool recoveryUnderneath)
-    {
-        if (!recoveryUnderneath) return;
-        if (result == ReplaceResult.Replaced) _recoverySequence = _target.ClipboardSequence; // back where it was
-        else ForgetRecovery(); // replaced by someone else's content, or lost
+            SendResult.TargetChanged => RecoveryReason.TargetChanged,
+            SendResult.Partial => RecoveryReason.MaybePasted,
+            _ => RecoveryReason.NotDelivered
+        });
     }
 
     private bool IsOurRecoveryOnClipboard() => _recoveryText != null && _target.ClipboardSequence == _recoverySequence;

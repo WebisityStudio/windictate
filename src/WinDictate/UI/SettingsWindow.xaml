@@ -19,13 +19,6 @@
             <Setter Property="Margin" Value="0,12,0,0"/>
         </Style>
 
-        <Style x:Key="FieldLabel" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
-            <Setter Property="Margin" Value="0,10,0,4"/>
-            <Setter Property="TextWrapping" Value="Wrap"/>
-        </Style>
-
         <!-- A value the pilot fixes: shown, not changed. -->
         <Style x:Key="Fixed" TargetType="TextBlock">
             <Setter Property="FontSize" Value="12.5"/>
@@ -74,7 +67,6 @@
             <Setter Property="BorderThickness" Value="0"/>
         </Style>
 
-        <!-- An on/off switch. -->
         <Style x:Key="Switch" TargetType="CheckBox">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
@@ -142,7 +134,6 @@
             </Setter>
         </Style>
 
-        <!-- A key of the shortcut. -->
         <Style x:Key="Keycap" TargetType="Border">
             <Setter Property="CornerRadius" Value="6"/>
             <Setter Property="BorderThickness" Value="1"/>
@@ -294,7 +285,7 @@
                                     Background="{DynamicResource TextFillColorPrimaryBrush}"/>
                         </Border>
                         <Button x:Name="MicTestButton" Content="Test" FontSize="12.5" Padding="12,5" MinWidth="56"
-                                ToolTip="Listens for a few seconds. Nothing is recorded or kept."/>
+                                ToolTip="Measures the level for up to six seconds. No recording is saved."/>
                     </StackPanel>
                 </HeaderedContentControl>
                 <HeaderedContentControl x:Name="SpeechRow" Style="{StaticResource Row}" Header="Speech recognition" Tag="On this PC only, English (Parakeet TDT 0.6B v2)">
@@ -306,8 +297,8 @@
                 <HeaderedContentControl Style="{StaticResource FirstRow}" Header="History" Tag="Nothing you say or dictate is saved: no audio, no text">
                     <TextBlock Style="{StaticResource Fixed}" Text="Off"/>
                 </HeaderedContentControl>
-                <HeaderedContentControl Style="{StaticResource Row}" Header="Your clipboard" Tag="Put back after each dictation">
-                    <TextBlock Style="{StaticResource Fixed}" Text="Restored"/>
+                <HeaderedContentControl Style="{StaticResource Row}" Header="Your clipboard" Tag="Paste tries to restore plain text. Recovery may overwrite rich content. Cleanup starts after two minutes.">
+                    <TextBlock Style="{StaticResource Fixed}" Text="On recovery"/>
                 </HeaderedContentControl>
                 <HeaderedContentControl Style="{StaticResource Row}" Header="Network" Tag="WinDictate never connects to the internet or to any server">
                     <TextBlock Style="{StaticResource Fixed}" Text="Not used"/>
@@ -328,10 +319,10 @@
                     <HeaderedContentControl Style="{StaticResource Row}" Header="Hands-free" Tag="Tap the shortcut to start, tap again to stop. The microphone stays on in between, for up to 5 minutes. Holding still works">
                         <CheckBox x:Name="HandsFreeBox" Style="{StaticResource Switch}" AutomationProperties.Name="Hands-free"/>
                     </HeaderedContentControl>
-                    <HeaderedContentControl Style="{StaticResource Row}" Header="Quick taps" Tag="Holds shorter than this many milliseconds are ignored, or start hands-free when it is on">
+                    <HeaderedContentControl Style="{StaticResource Row}" Header="Quick taps" Tag="Shorter holds are ignored. With hands-free on, taps shorter than this setting or 400 ms, whichever is longer, keep recording.">
                         <TextBox x:Name="MinHoldBox" Width="80" AutomationProperties.Name="Ignore holds shorter than, in milliseconds"/>
                     </HeaderedContentControl>
-                    <HeaderedContentControl Style="{StaticResource Row}" Header="Insert text by" Tag="Typing never uses the clipboard, but is slower">
+                    <HeaderedContentControl Style="{StaticResource Row}" Header="Insert text by" Tag="Typing uses the clipboard only if delivery fails.">
                         <Border Style="{StaticResource Segments}">
                             <StackPanel Orientation="Horizontal">
                                 <RadioButton x:Name="PasteRadio" GroupName="Insert" Style="{StaticResource Segment}" Content="Pasting"/>

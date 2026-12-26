@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using WinDictate.UI.Indicators;
 using Xunit;
@@ -141,7 +140,6 @@ public class IndicatorPlacementTests
     {
         var (x, y) = IndicatorPlacement.BottomCentre(Laptop, widthPx: 600, heightPx: 126);
         Assert.Equal((660, 1002), (x, y));
-        Assert.Equal(Laptop.Bottom, y + 126);
     }
 
     [Fact]
@@ -183,7 +181,6 @@ public class IndicatorCuesTests
 {
     [Theory]
     [InlineData("Transcribing…")]
-    [InlineData("Cleaning up…")]
     [InlineData("Inserting…")]
     [InlineData(null)]
     public void OrdinaryProgress_IsWordless(string? status) =>
@@ -202,7 +199,6 @@ public class IndicatorCuesTests
 
     [Theory]
     [InlineData("Inserted 12 words")]
-    [InlineData("Inserted 1 word · in clipboard")]
     [InlineData("Inserted 3 words · earlier dictation still in clipboard")]
     public void Success_IsAWordlessTick(string result) =>
         Assert.Equal(CueAction.Done, IndicatorCues.ForResult(result, success: true).Action);
@@ -254,15 +250,13 @@ public class IndicatorCuesTests
     }
 
     /// <summary>
-    /// Guard against drift: every message the controller can send must have a
-    /// deliberate quiet wording. If someone adds a message there, this fails
-    /// until IndicatorCues is given a rule for it.
+    /// Covers literal messages and fixed prefixes at the controller's feedback call sites.
     /// </summary>
     [Fact]
-    public void EveryMessageTheControllerSends_HasADeliberateWording()
+    public void ControllerFeedbackLiterals_HaveADeliberateWording()
     {
         string source = File.ReadAllText(ControllerSourcePath());
-        var calls = new Regex(@"\b(SessionFeedback|PipelineNotice|PipelineFlash|PipelineStatus|_overlay\.ShowStatus|_overlay\.Flash)\s*\(([^;]*);",
+        var calls = new Regex(@"\b(SessionFeedback|ShowNoticeLocked|PipelineNotice|PipelineFlash|PipelineStatus|_overlay\.ShowStatus|_overlay\.Flash)\s*\(([^;]*);",
             RegexOptions.Singleline);
         var literal = new Regex(@"\$?""((?:[^""\\]|\\.)*)""");
 

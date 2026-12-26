@@ -32,16 +32,11 @@ public static class ParakeetAudio
         try
         {
             wav.CopyTo(ms);
-            if (ms.TryGetBuffer(out ArraySegment<byte> copy))
-                return ParsePcm16MonoWav(copy.AsSpan());
-            byte[] fallback = ms.ToArray();
-            try { return ParsePcm16MonoWav(fallback); }
-            finally { Array.Clear(fallback); }
+            return ParsePcm16MonoWav(ms.GetBuffer().AsSpan(0, (int)ms.Length));
         }
         finally
         {
-            if (ms.TryGetBuffer(out ArraySegment<byte> buf) && buf.Array != null)
-                Array.Clear(buf.Array);
+            Array.Clear(ms.GetBuffer());
         }
     }
 
@@ -88,7 +83,7 @@ public static class ParakeetAudio
 
             // RIFF chunks are word-aligned (padded to even byte count).
             long advance = 8L + chunkSize + (chunkSize & 1);
-            if (advance <= 8 || pos + advance > bytes.Length) break;
+            if (pos + advance > bytes.Length) break;
             pos += (int)advance;
         }
 
@@ -116,8 +111,6 @@ public static class ParakeetAudio
     /// </summary>
     public static float[] TrimSilence(float[] samples, int sampleRate = ExpectedSampleRate, int padMs = 200)
     {
-        if (samples.Length == 0) return samples;
-
         int frameLen = Math.Max(1, sampleRate / 50); // 20 ms frames
         int frameCount = samples.Length / frameLen;
         if (frameCount < 4) return samples;

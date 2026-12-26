@@ -39,22 +39,25 @@ public static class Hashing
     {
         string sumsPath = Path.Combine(submission, "05-Release", SumsFile);
         if (!File.Exists(sumsPath)) throw new ReleaseException($"{sumsPath} not found.");
-        var listed = new HashSet<string>(StringComparer.Ordinal);
+        var remaining = Files(submission).ToHashSet(StringComparer.Ordinal);
+        remaining.Remove($"05-Release/{SumsFile}");
+        int count = 0;
         foreach (string line in File.ReadAllLines(sumsPath).Where(l => l.Length > 0))
         {
             int gap = line.IndexOf("  ", StringComparison.Ordinal);
-            if (gap != 64) throw new ReleaseException($"Malformed line in {SumsFile}: {line}");
+            if (gap != 64) throw new ReleaseException($"Malformed line in {SumsFile}.");
             string expected = line[..64];
             string file = line[(gap + 2)..];
+            if (!remaining.Remove(file))
+                throw new ReleaseException($"Missing, duplicate or invalid file in {SumsFile}: {file}");
             string full = Path.Combine(submission, file.Replace('/', Path.DirectorySeparatorChar));
-            if (!File.Exists(full)) throw new ReleaseException($"{file} is listed in {SumsFile} but missing.");
             string actual = Sha256Of(full);
             if (actual != expected) throw new ReleaseException($"{file}: SHA-256 is {actual}, {SumsFile} says {expected}.");
-            listed.Add(file);
+            count++;
         }
-        var unlisted = Files(submission).Where(f => f != $"05-Release/{SumsFile}" && !listed.Contains(f)).ToList();
-        if (unlisted.Count > 0) throw new ReleaseException("Files not covered by SHA256SUMS.txt: " + string.Join(", ", unlisted));
-        Console.WriteLine($"All {listed.Count} files match {SumsFile}.");
+        if (count == 0) throw new ReleaseException($"{SumsFile} lists no files.");
+        if (remaining.Count > 0) throw new ReleaseException("Files not covered by SHA256SUMS.txt: " + string.Join(", ", remaining));
+        Console.WriteLine($"All {count} files match {SumsFile}.");
     }
 
     public static int VerifyCommand(string path)
@@ -63,9 +66,10 @@ public static class Hashing
         if (!File.Exists(Path.Combine(full, "05-Release", SumsFile)))
         {
             // Pointed at the folder holding the submission folder.
-            string? inner = Directory.GetDirectories(full, "WinDictate-Restricted-Pilot-*-Submission").FirstOrDefault();
-            if (inner == null) throw new ReleaseException($"No 05-Release/{SumsFile} under {full}.");
-            full = inner;
+            var candidates = Directory.EnumerateDirectories(full, "WinDictate-Restricted-Pilot-*-Submission").Take(2).ToArray();
+            if (candidates.Length != 1)
+                throw new ReleaseException("Expected one submission folder. Specify the intended folder with --path.");
+            full = candidates[0];
         }
         Verify(full);
         return 0;

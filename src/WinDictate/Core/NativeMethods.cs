@@ -299,8 +299,10 @@ internal static class NativeMethods
 
     /// <summary>Types text as Unicode key events and says how much of it Windows accepted.
     /// Stops at the first rejected batch rather than typing a garbled remainder.</summary>
-    public static InputDelivery SendUnicodeText(string text)
+    public static InputDelivery SendUnicodeText(string text, Func<bool> canContinue,
+        Func<uint, INPUT[], int, uint>? sendInput = null)
     {
+        sendInput ??= SendInput;
         bool anySent = false;
         var batch = new List<INPUT>(128);
         for (int i = 0; i < text.Length; i++)
@@ -339,11 +341,18 @@ internal static class NativeMethods
         if (allSent) return InputDelivery.All;
         return anySent ? InputDelivery.Partial : InputDelivery.None;
 
-        static uint Flush(List<INPUT> batch, out bool complete)
+        uint Flush(List<INPUT> batch, out bool complete)
         {
             complete = true;
             if (batch.Count == 0) return 0;
-            uint sent = SendInput((uint)batch.Count, batch.ToArray(), Marshal.SizeOf<INPUT>());
+            // Another editor can gain focus between batches. Never send the remainder there.
+            if (!canContinue())
+            {
+                complete = false;
+                Marshal.SetLastPInvokeError(0);
+                return 0;
+            }
+            uint sent = sendInput((uint)batch.Count, batch.ToArray(), Marshal.SizeOf<INPUT>());
             complete = sent == batch.Count;
             batch.Clear();
             return sent;

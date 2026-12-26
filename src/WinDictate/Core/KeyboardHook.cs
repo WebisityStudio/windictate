@@ -17,8 +17,7 @@ namespace WinDictate.Core;
 /// </summary>
 public sealed class KeyboardHook : IDisposable
 {
-    /// <summary>(virtualKeyCode, isDown), raised on the hook thread inside the hook callback.</summary>
-    /// <summary>A key went down or up: virtual-key code, down, scan code.</summary>
+    /// <summary>Reports the virtual-key code, down state and scan code inside the hook callback on the hook thread.</summary>
     public event Action<int, bool, int>? KeyEvent;
 
     private const uint WM_APP_REINSTALL = NativeMethods.WM_APP + 1;
@@ -144,25 +143,24 @@ public sealed class KeyboardHook : IDisposable
 
     private IntPtr Callback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0)
-        {
-            // Read the two fields in place: no allocation, nothing that can block.
-            int flags = Marshal.ReadInt32(lParam, FlagsOffset);
-            if ((flags & (int)NativeMethods.LLKHF_INJECTED) == 0)
-            {
-                int msg = (int)wParam;
-                bool down = msg is NativeMethods.WM_KEYDOWN or NativeMethods.WM_SYSKEYDOWN;
-                bool up = msg is NativeMethods.WM_KEYUP or NativeMethods.WM_SYSKEYUP;
-                if (down || up)
-                {
-                    int vk = Marshal.ReadInt32(lParam, VkCodeOffset);
-                    int scanCode = Marshal.ReadInt32(lParam, ScanCodeOffset);
-                    try { KeyEvent?.Invoke(vk, down, scanCode); }
-                    catch (Exception ex) { InBackground(() => Logger.Error("Key handler failed", ex)); }
-                }
-            }
-        }
+        if (nCode >= 0) DispatchKey(wParam, lParam);
         return NativeMethods.CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+    }
+
+    internal Thread? Worker => _thread;
+
+    internal void DispatchKey(IntPtr wParam, IntPtr lParam)
+    {
+        int flags = Marshal.ReadInt32(lParam, FlagsOffset);
+        if ((flags & (int)NativeMethods.LLKHF_INJECTED) != 0) return;
+        int msg = (int)wParam;
+        bool down = msg is NativeMethods.WM_KEYDOWN or NativeMethods.WM_SYSKEYDOWN;
+        if (!down && msg is not (NativeMethods.WM_KEYUP or NativeMethods.WM_SYSKEYUP)) return;
+
+        int vk = Marshal.ReadInt32(lParam, VkCodeOffset);
+        int scanCode = Marshal.ReadInt32(lParam, ScanCodeOffset);
+        try { KeyEvent?.Invoke(vk, down, scanCode); }
+        catch (Exception ex) { InBackground(() => Logger.Error("Key handler failed", ex)); }
     }
 
     /// <summary>Logging writes to disk, so never do it on the hook thread itself.</summary>

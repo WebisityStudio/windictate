@@ -1,3 +1,4 @@
+using System.Text.Json;
 using WinDictate.Core;
 using Xunit;
 
@@ -63,28 +64,33 @@ public class AppSettingsTests
     }
 
     [Fact]
-    public void Settings_HoldOnlyTheNoticeAcknowledgement_NeverAnythingDictated()
+    public void Settings_SaveOnlyExpectedFields_AndRoundTripNoticeAcknowledgement()
     {
         var settings = new AppSettings { NoticeAcknowledged = PilotNotice.Version };
-        var copy = AppSettings.Parse(AppSettings.Serialize(settings));
-        Assert.True(PilotNotice.IsAcknowledged(copy));
+        string path = Path.Combine(TestEnvironment.DataDir, "settings.json");
+        Assert.Equal(path, AppSettings.SettingsPath);
+        AppSettings.Save(settings);
+
+        string saved = File.ReadAllText(path);
+        Assert.Equal(AppSettings.Serialize(settings), saved);
+        using var json = JsonDocument.Parse(saved);
+        string[] expected =
+        {
+            "Hotkey", "MinHoldMs", "HandsFree", "MaxRecordSeconds", "VocabularyHint", "InsertMode",
+            "AddTrailingSpace", "Indicator", "ClipboardRestoreDelayMs", "MicDeviceIndex", "MicDeviceName",
+            "Threads", "SilenceThreshold", "MinVoicedMs", "NoticeAcknowledged"
+        };
+        Assert.Equal(expected.Order(), json.RootElement.EnumerateObject().Select(p => p.Name).Order());
+        Assert.True(PilotNotice.IsAcknowledged(AppSettings.Load()));
         Assert.False(PilotNotice.IsAcknowledged(new AppSettings()));
     }
 
     [Fact]
     public void DataFolder_IsLocalNotRoaming()
     {
-        string? saved = AppSettings.DataDirOverride;
-        try
-        {
-            AppSettings.DataDirOverride = null;
-            Assert.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppSettings.DataDir);
-            Assert.EndsWith("WinDictate", AppSettings.DataDir);
-        }
-        finally
-        {
-            AppSettings.DataDirOverride = saved;
-        }
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        Assert.Equal(Path.Combine(local, "WinDictate"), AppSettings.DefaultDataDir);
+        Assert.Equal(TestEnvironment.DataDir, AppSettings.DataDir);
     }
 
     [Fact]

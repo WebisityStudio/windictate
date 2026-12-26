@@ -4,6 +4,8 @@ WinDictate Restricted Pilot {{VERSION}}.
 
 ## With the reference script
 
+**Check the exact destination first.** The script removes the whole folder, including unrelated files. It can also remove another WinDictate installation's startup entries. If the folder or startup entries are shared, stop and have the deployment team review them before removal.
+
 From the package's `01-Runtime` folder (or wherever the script was kept):
 
 ```powershell
@@ -37,7 +39,7 @@ It then checks that none of the folders and shortcuts are left, and fails if any
 - **No transcript or audio files exist.** WinDictate never writes audio to disk and keeps no history of what was dictated. The automated tests check that dictating leaves no such file, and that the log contains no dictated text.
 - **No temporary files.** WinDictate creates none, in `%TEMP%` or elsewhere.
 - **No registry settings, services, scheduled tasks or firewall rules** are created.
-- **Clipboard.** When WinDictate exits, it removes any undelivered dictation it left on the clipboard. Dictated text is marked so Windows clipboard history and cloud clipboard never keep it.
+- **Clipboard.** WinDictate attempts to clear retained dictations during normal exit. If it crashed or the clipboard was busy, check the clipboard and replace any remaining text. Other applications may have their own clipboard history.
 - **Windows' own records.** Like any program, Windows may record that WinDictate ran (for example in the Start Menu's recently used list) and that it used the microphone (Settings > Privacy & security > Microphone > recent activity). These contain no dictated content.
 
 ## Reinstalling

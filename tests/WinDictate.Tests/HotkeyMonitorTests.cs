@@ -35,11 +35,6 @@ public class HotkeyMonitorTests
         _ => reason.ToString()
     };
 
-    // These helpers model Windows: the low-level hook callback runs *before*
-    // the asynchronous key state is updated, so while OnKeyEvent runs the probe
-    // still reports the event's own key in its previous state. The physical
-    // state only changes after the callback returns.
-
     [Fact]
     public void RightCtrlPreset_OnlyRecordsWithTheRightControlKey()
     {
@@ -54,10 +49,20 @@ public class HotkeyMonitorTests
         Assert.Equal(new[] { "start", "end" }, _events);
     }
 
+    // These helpers model Windows: the low-level hook callback runs *before*
+    // the asynchronous key state is updated, so while OnKeyEvent runs the probe
+    // still reports the event's own key in its previous state. The physical
+    // state only changes after the callback returns.
     private void Press(int vk)
     {
         _monitor.OnKeyEvent(vk, true);
         _physicallyDown.Add(vk);
+    }
+
+    private void PressLeftCtrlThenLeftAlt()
+    {
+        Press(LCtrl);
+        Press(LAlt);
     }
 
     private void Release(int vk)
@@ -156,8 +161,7 @@ public class HotkeyMonitorTests
         _monitor.SessionEnded += (id, _) => ids.Add($"end {id}");
         for (int i = 0; i < 2; i++)
         {
-            Press(LCtrl);
-            Press(LAlt);
+            PressLeftCtrlThenLeftAlt();
             Release(LAlt);
             Release(LCtrl);
         }
@@ -167,24 +171,11 @@ public class HotkeyMonitorTests
     [Fact]
     public void OtherKey_CancelsSession()
     {
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         Press(KeyE);
         Release(KeyE);
         Release(LAlt);
         Release(LCtrl);
-        Assert.Equal(new[] { "start", "cancel" }, _events);
-    }
-
-    [Fact]
-    public void Escape_CancelsSession()
-    {
-        Press(LCtrl);
-        Press(LAlt);
-        Press(Esc);
-        Release(Esc);
-        Release(LCtrl);
-        Release(LAlt);
         Assert.Equal(new[] { "start", "cancel" }, _events);
     }
 
@@ -207,16 +198,14 @@ public class HotkeyMonitorTests
     [Fact]
     public void PoisonedCombo_DoesNotRestart_UntilFullyReleased()
     {
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         Press(KeyE);              // cancel + poison
         Release(KeyE);
         Release(LAlt);
         Press(LAlt);              // still poisoned: Ctrl never released
         Release(LAlt);
         Release(LCtrl);           // fully released: poison clears
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         Assert.Equal(new[] { "start", "cancel", "start" }, _events);
     }
 
@@ -230,12 +219,13 @@ public class HotkeyMonitorTests
         // and every later hold did nothing until an unrelated key was typed.
         for (int round = 0; round < 3; round++)
         {
-            Press(LCtrl);
-            Press(LAlt);
+            PressLeftCtrlThenLeftAlt();
             Press(Esc);
             Release(Esc);
             Release(releasedFirst);
             Release(releasedLast);
+            if (round == 0)
+                Assert.Equal(new[] { "start", "cancel" }, _events);
         }
         Assert.Equal(new[] { "start", "cancel", "start", "cancel", "start", "cancel" }, _events);
     }
@@ -244,11 +234,69 @@ public class HotkeyMonitorTests
     public void Disabled_ProducesNothing()
     {
         _monitor.Enabled = false;
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         Release(LAlt);
         Release(LCtrl);
         Assert.Empty(_events);
+    }
+
+    [Fact]
+    public void Pause_StopsAHeldSessionImmediately_AndRequiresFullReleaseAfterResume()
+    {
+        PressLeftCtrlThenLeftAlt();
+        _monitor.Enabled = false;
+        Assert.Equal(new[] { "start", "stop" }, _events);
+
+        _monitor.Enabled = true;
+        PressLeftCtrlThenLeftAlt(); // repeats while the shortcut is still held
+        Release(LAlt);
+        Press(LAlt);                // Ctrl never came up
+        Release(LCtrl);
+        Release(LAlt);
+        Assert.Equal(new[] { "start", "stop" }, _events);
+
+        PressLeftCtrlThenLeftAlt();
+        Release(LAlt);
+        Release(LCtrl);
+        Assert.Equal(new[] { "start", "stop", "start", "end" }, _events);
+    }
+
+    [Fact]
+    public void Resume_AfterMissedReleasesWhilePaused_RequiresAFreshShortcut()
+    {
+        _monitor.Enabled = false;
+        PressLeftCtrlThenLeftAlt();
+        ReleaseUnseen(LAlt);
+        ReleaseUnseen(LCtrl);
+        _monitor.Enabled = true;
+
+        Press(KeyE);
+        Release(KeyE);
+        Assert.Empty(_events);
+        PressAltGr();
+        ReleaseAltGr();
+        Assert.Empty(_events);
+
+        PressLeftCtrlThenLeftAlt();
+        Assert.Equal(new[] { "start" }, _events);
+    }
+
+    [Fact]
+    public void Resume_WithAPartialShortcutHeld_WaitsForReleaseEvenWhenTheHookMissesIt()
+    {
+        _monitor.Enabled = false;
+        Press(LCtrl);
+        _monitor.Enabled = true;
+        Press(LAlt);
+        Assert.Empty(_events);
+        Assert.True(_monitor.NeedsWatchdog);
+        ReleaseUnseen(LCtrl);
+        Assert.True(_monitor.WatchdogTick());
+        ReleaseUnseen(LAlt);
+        Assert.False(_monitor.WatchdogTick());
+
+        PressLeftCtrlThenLeftAlt();
+        Assert.Equal(new[] { "start" }, _events);
     }
 
     [Fact]
@@ -268,8 +316,7 @@ public class HotkeyMonitorTests
     {
         // Both key-ups went to a secure desktop; the next Ctrl press reveals it.
         // The session must not end normally (that would insert what was heard).
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         ReleaseUnseen(LAlt);
         ReleaseUnseen(LCtrl);
         Press(LCtrl);
@@ -282,8 +329,7 @@ public class HotkeyMonitorTests
     [Fact]
     public void Reset_CancelsSession_AndPoisonsWhileStillHeld()
     {
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         _monitor.Reset();                 // e.g. workstation locked or suspending
         Assert.Equal(new[] { "start", "cancel" }, _events);
 
@@ -293,8 +339,7 @@ public class HotkeyMonitorTests
         Release(LCtrl);
         Assert.Equal(new[] { "start", "cancel" }, _events); // no restart, no spurious end
 
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         Assert.Equal(new[] { "start", "cancel", "start" }, _events);
     }
 
@@ -303,8 +348,7 @@ public class HotkeyMonitorTests
     {
         _monitor.Reset();
         Assert.False(_monitor.NeedsWatchdog);
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         Assert.Equal(new[] { "start" }, _events);
     }
 
@@ -313,8 +357,7 @@ public class HotkeyMonitorTests
     {
         long id = 0;
         _monitor.SessionStarted += started => id = started;
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
 
         Assert.True(_monitor.StopSession(id)); // recording time limit
         Assert.Equal(new[] { "start", "stop" }, _events);
@@ -323,8 +366,7 @@ public class HotkeyMonitorTests
         Release(LAlt);
         Assert.Equal(new[] { "start", "stop" }, _events);
 
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         Assert.Equal(new[] { "start", "stop", "start" }, _events);
     }
 
@@ -333,8 +375,7 @@ public class HotkeyMonitorTests
     {
         long first = 0;
         _monitor.SessionStarted += started => first = first == 0 ? started : first;
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         Release(LAlt);                         // session 1 ended normally
         Press(LAlt);                           // session 2 is running
 
@@ -345,8 +386,7 @@ public class HotkeyMonitorTests
     [Fact]
     public void Reconfigure_CancelsActiveSession()
     {
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         _monitor.Reconfigure("Ctrl+Shift");
         Assert.Equal(new[] { "start", "cancel" }, _events);
         Assert.Equal("Ctrl+Shift", _monitor.ActiveHotkeyText);
@@ -379,8 +419,7 @@ public class HotkeyMonitorTests
     public void ThrowingHandler_DoesNotBreakTheStateMachine()
     {
         _monitor.SessionStarted += _ => throw new InvalidOperationException("handler bug");
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         Release(LAlt);
         Assert.Equal(new[] { "start", "end" }, _events);
     }
@@ -390,8 +429,7 @@ public class HotkeyMonitorTests
     [Fact]
     public void Watchdog_EndsSession_WhenReleaseIsNeverDelivered()
     {
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         ReleaseUnseen(LAlt);              // e.g. Ctrl+Alt+Del screen or a UAC prompt
         ReleaseUnseen(LCtrl);
 
@@ -400,16 +438,14 @@ public class HotkeyMonitorTests
         Assert.False(_monitor.WatchdogTick()); // second miss: cancel, nothing left to watch
         Assert.Equal(new[] { "start", "lost" }, _events);
 
-        Press(LCtrl);                     // the next hold is a normal new session
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();       // the next hold is a normal new session
         Assert.Equal(new[] { "start", "lost", "start" }, _events);
     }
 
     [Fact]
     public void Watchdog_KeepsSession_WhileTheHotkeyIsHeld()
     {
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         for (int i = 0; i < 50; i++)
             Assert.True(_monitor.WatchdogTick());
         Release(LAlt);
@@ -419,8 +455,7 @@ public class HotkeyMonitorTests
     [Fact]
     public void Watchdog_ToleratesASingleStaleRead()
     {
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         ReleaseUnseen(LAlt);              // one probe reads the key as up...
         Assert.True(_monitor.WatchdogTick());
         _physicallyDown.Add(LAlt);        // ...then it reads down again
@@ -433,8 +468,7 @@ public class HotkeyMonitorTests
     [Fact]
     public void Watchdog_PartialRelease_CancelsAndWaitsForTheRest()
     {
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         ReleaseUnseen(LAlt);              // Alt released on the secure desktop, Ctrl still held
         _monitor.WatchdogTick();
         Assert.True(_monitor.WatchdogTick()); // cancelled, but poisoned while Ctrl is held
@@ -443,8 +477,7 @@ public class HotkeyMonitorTests
         Press(LAlt);                      // Ctrl never released: no new session yet
         Release(LAlt);
         Release(LCtrl);
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         Assert.Equal(new[] { "start", "lost", "start" }, _events);
     }
 
@@ -453,8 +486,7 @@ public class HotkeyMonitorTests
     {
         // Ctrl+Alt+Del: the Del press reaches the hook (cancel + poison), then the
         // secure desktop takes the key-ups. Without the watchdog the next hold failed.
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         Press(Del);
         ReleaseUnseen(Del);
         ReleaseUnseen(LAlt);
@@ -465,16 +497,14 @@ public class HotkeyMonitorTests
         Assert.False(_monitor.WatchdogTick()); // everything is up: poison lifted
         Assert.False(_monitor.NeedsWatchdog);
 
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         Assert.Equal(new[] { "start", "cancel", "start" }, _events);
     }
 
     [Fact]
     public void Watchdog_StaysQuiet_AfterANormalRelease()
     {
-        Press(LCtrl);
-        Press(LAlt);
+        PressLeftCtrlThenLeftAlt();
         Release(LAlt);
         Release(LCtrl);
         Assert.False(_monitor.WatchdogTick());
@@ -504,31 +534,45 @@ public class HotkeyMonitorTests
             WatchdogMissesToCancel = 1
         };
         var log = new List<(string Kind, long Id)>(); // handlers run under the monitor's lock
+        var firstEnd = new TaskCompletionSource<SessionEndReason>(TaskCreationOptions.RunContinuationsAsynchronously);
         monitor.SessionStarted += id => log.Add(("start", id));
-        monitor.SessionEnded += (id, _) => log.Add(("end", id));
+        monitor.SessionEnded += (id, reason) =>
+        {
+            log.Add(("end", id));
+            if (id == 1) firstEnd.SetResult(reason);
+        };
 
         using var stop = new CancellationTokenSource();
         var watchdog = Task.Run(() =>
         {
             while (!stop.IsCancellationRequested) monitor.WatchdogTick();
         });
-        for (int i = 0; i < 20_000; i++)
+        try
         {
-            monitor.OnKeyEvent(LCtrl, true); keyboard[LCtrl] = 0;
-            monitor.OnKeyEvent(LAlt, true); keyboard[LAlt] = 0;
-            if (i % 3 == 0)
+            for (int i = 0; i < 20_000; i++)
             {
-                keyboard.TryRemove(LAlt, out _);   // releases the hook never sees
-                keyboard.TryRemove(LCtrl, out _);
-            }
-            else
-            {
-                monitor.OnKeyEvent(LAlt, false); keyboard.TryRemove(LAlt, out _);
-                monitor.OnKeyEvent(LCtrl, false); keyboard.TryRemove(LCtrl, out _);
+                monitor.OnKeyEvent(LCtrl, true); keyboard[LCtrl] = 0;
+                monitor.OnKeyEvent(LAlt, true); keyboard[LAlt] = 0;
+                if (i % 3 == 0)
+                {
+                    keyboard.TryRemove(LAlt, out _);   // releases the hook never sees
+                    keyboard.TryRemove(LCtrl, out _);
+                    // Before another key arrives, only the watchdog can discover this loss.
+                    if (i == 0)
+                        Assert.Equal(SessionEndReason.KeysLost, await firstEnd.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+                }
+                else
+                {
+                    monitor.OnKeyEvent(LAlt, false); keyboard.TryRemove(LAlt, out _);
+                    monitor.OnKeyEvent(LCtrl, false); keyboard.TryRemove(LCtrl, out _);
+                }
             }
         }
-        stop.Cancel();
-        await watchdog;
+        finally
+        {
+            stop.Cancel();
+            await watchdog;
+        }
         monitor.Reset();
 
         Assert.NotEmpty(log);
@@ -606,6 +650,23 @@ public class HotkeyMonitorTests
         Press(RCtrl);
         Release(RCtrl);
         Assert.Equal(new[] { "start", "hands-free", "end" }, _events);
+    }
+
+    [Theory]
+    [InlineData(399, true, "hands-free")]
+    [InlineData(400, true, "end")]
+    [InlineData(399, false, "end")]
+    public void HandsFree_DefaultTapLimit_Excludes400ms(int heldMs, bool allowed, string expected)
+    {
+        _monitor.HandsFreeAllowed = allowed;
+        _monitor.Clock = () => _now;
+        _monitor.SessionHandsFree += _ => _events.Add("hands-free");
+        PressLeftCtrlThenLeftAlt();
+        _now += heldMs;
+        Release(LAlt);
+        Release(LCtrl);
+        Assert.Equal(new[] { "start", expected }, _events);
+        Assert.Equal(expected == "hands-free", _monitor.NeedsWatchdog);
     }
 
     [Fact]

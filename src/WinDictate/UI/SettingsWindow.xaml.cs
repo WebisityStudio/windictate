@@ -6,15 +6,13 @@ using System.Windows.Threading;
 using WinDictate.Core;
 using WinDictate.UI.Indicators;
 using MessageBox = System.Windows.MessageBox;
-using MessageBoxButton = System.Windows.MessageBoxButton;
-using MessageBoxImage = System.Windows.MessageBoxImage;
 
 namespace WinDictate.UI;
 
 /// <summary>
 /// Settings: the everyday choices up front in plain words, the rest under
 /// Advanced. In the restricted pilot the privacy behaviour (no history, the
-/// clipboard always put back, no network) and the speech model are fixed and
+/// clipboard recovery rules, no network) and the speech model are fixed and
 /// only shown here. Nothing changes until Save.
 /// </summary>
 public partial class SettingsWindow : Window
@@ -145,9 +143,6 @@ public partial class SettingsWindow : Window
 
     private void PopulateMics()
     {
-        MicBox.Items.Clear();
-        _micNames.Clear();
-        _missingMicItem = -1;
         MicBox.Items.Add("System default");
         try { _micNames.AddRange(AudioRecorder.DeviceNames()); }
         catch (Exception ex) { Logger.Warn("Could not list microphones: " + ex.Message); }
@@ -219,7 +214,8 @@ public partial class SettingsWindow : Window
         }
         int device = item > 0 && item - 1 < _micNames.Count ? item - 1 : MicrophoneSelector.SystemDefault;
 
-        var recorder = new AudioRecorder();
+        string? selectedName = device < 0 ? null : _micNames[device];
+        var recorder = new AudioRecorder { MeasureOnly = true };
         _micTest = recorder;
         _micHeard = false;
         _micLevel = 0;
@@ -228,7 +224,20 @@ public partial class SettingsWindow : Window
         recorder.LevelChanged += peak => Dispatcher.InvokeAsync(() => OnMicTestLevel(recorder, peak));
 
         // Opening a device can take a moment (Bluetooth headsets), so not on the UI thread.
-        Task opening = Task.Run(() => recorder.Start(device));
+        recorder.CaptureLost += () => Dispatcher.InvokeAsync(() =>
+        {
+            if (ReferenceEquals(_micTest, recorder)) StopMicTest("Microphone disconnected");
+        });
+        Task opening = Task.Run(() =>
+        {
+            if (selectedName != null)
+            {
+                var devices = AudioRecorder.DeviceNames();
+                if (!MicrophoneSelector.MatchesSelection(selectedName, device, devices))
+                    throw new InvalidOperationException("Microphone selection changed");
+            }
+            recorder.Start(device);
+        });
         opening.ContinueWith(t =>
         {
             Logger.Warn("Microphone test could not start: " + t.Exception?.GetBaseException().Message);

@@ -11,7 +11,7 @@ WinDictate is a push-to-talk dictation tool for Windows 11. Hold **Ctrl+Alt**, s
 | External AI cleanup | Removed from this build (no endpoint, no API key, no settings) |
 | Transcript history | Removed: no setting, no file |
 | Audio | Held in memory while the shortcut is held (or during an optional hands-free recording, off by default, up to 5 minutes); never written to disk; overwritten after use |
-| Clipboard | Put back after every paste; text that could not be inserted is removed after 2 minutes |
+| Clipboard | Tries to restore plain text after paste. Recovery can overwrite other formats. Cleanup after two minutes can fail if the clipboard stays busy |
 | Start with Windows | Not offered; installation adds no start-up entry |
 | First run | Shows a pilot-use notice that must be acknowledged |
 

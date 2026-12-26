@@ -36,6 +36,10 @@ public static class MicrophoneSelector
     public static bool IsMissing(string? savedName, IReadOnlyList<string> currentDevices) =>
         !string.IsNullOrWhiteSpace(savedName) && !currentDevices.Any(d => SameName(d, savedName));
 
+    internal static bool MatchesSelection(string name, int index, IReadOnlyList<string> devices) =>
+        !string.IsNullOrWhiteSpace(name) && IsValid(index, devices) && SameName(name, devices[index])
+        && devices.Count(d => SameName(d, name)) == 1;
+
     private static bool IsValid(int index, IReadOnlyList<string> devices) => index >= 0 && index < devices.Count;
 
     private static bool SameName(string a, string b) =>

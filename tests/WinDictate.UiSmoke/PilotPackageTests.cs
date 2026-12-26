@@ -13,7 +13,8 @@ namespace WinDictate.UiSmoke;
 /// .github/workflows/pilot-release.yml:
 ///   PILOT_RUNTIME_DIR  the package's 01-Runtime\win-x64 folder;
 ///   PILOT_SPEECH_WAV   a 16 kHz mono WAV of synthesised speech with invented words.
-/// Without them (for example on a developer's PC) they record "not checked" and pass.
+/// Missing optional local fixtures are skipped. A configured bad path, or
+/// a missing required pilot fixture, fails the run.
 /// </summary>
 public class PilotPackageTests
 {
@@ -21,17 +22,35 @@ public class PilotPackageTests
 
     public PilotPackageTests(ITestOutputHelper output) => _output = output;
 
-    private static string? RuntimeDir => Environment.GetEnvironmentVariable("PILOT_RUNTIME_DIR") is { Length: > 0 } d && Directory.Exists(d) ? d : null;
-    private static string? SpeechWav => Environment.GetEnvironmentVariable("PILOT_SPEECH_WAV") is { Length: > 0 } f && File.Exists(f) ? f : null;
+    private static string? RuntimeDir => Environment.GetEnvironmentVariable("PILOT_RUNTIME_DIR");
+    private static string? SpeechWav => Environment.GetEnvironmentVariable("PILOT_SPEECH_WAV");
+    private static bool Required => Environment.GetEnvironmentVariable("PILOT_SMOKE_REQUIRED") == "1"
+        || Environment.GetEnvironmentVariable("GITHUB_WORKFLOW") == "pilot-release";
 
-    [Fact]
+    private sealed class PackageFactAttribute : FactAttribute
+    {
+        public PackageFactAttribute(bool speech = false)
+        {
+            if (Required) return;
+            if (speech && SpeechWav == null)
+                Skip = "PILOT_SPEECH_WAV was not supplied.";
+            else if (!speech && RuntimeDir == null)
+                Skip = "PILOT_RUNTIME_DIR was not supplied.";
+        }
+    }
+
+    private static string RequireRuntime()
+    {
+        if (Required) Assert.True(SmokeEnvironment.Disposable, SmokeEnvironment.DesktopRequired);
+        string? runtime = RuntimeDir;
+        Assert.True(Directory.Exists(runtime), "PILOT_RUNTIME_DIR must identify the packaged runtime directory.");
+        return runtime;
+    }
+
+    [PackageFact]
     public void ThePackagedModel_PassesTheProgramsOwnCheck()
     {
-        if (RuntimeDir is not { } runtime)
-        {
-            Ui.Note("packaged-model", "NOT CHECKED: PILOT_RUNTIME_DIR is not set");
-            return;
-        }
+        string runtime = RequireRuntime();
         var clock = Stopwatch.StartNew();
         ModelVerification check = PilotModel.VerifyDirectory(Path.Combine(runtime, "models"));
         Assert.Equal(ModelCheck.Ok, check.Check);
@@ -45,25 +64,22 @@ public class PilotPackageTests
         using (locked)
         {
             Assert.True(File.Exists(locked!.VerifiedPath));
-            Assert.Throws<IOException>(() =>
-                new FileStream(encoderPath, FileMode.Open, FileAccess.Write, FileShare.None));
+            // Sharing reads permits the verifier's open reader. Only its denial of writes should block us.
+            var error = Assert.Throws<IOException>(() => { using var writer = OpenWriter(); });
+            Assert.Equal(unchecked((int)0x80070020), error.HResult); // ERROR_SHARING_VIOLATION
         }
+        using (OpenWriter()) { } // Control: the identical open succeeds once the verifier releases its lock.
+        FileStream OpenWriter() => new(encoderPath, FileMode.Open, FileAccess.Write, FileShare.Read);
 
-        Ui.Note("packaged-model", $"checked: all {PilotModel.Files.Count} files for {PilotModel.Name} in the package pass size, SHA-256 and locked-handle checks ({clock.ElapsedMilliseconds} ms)");
+        Ui.Note("packaged-model", $"checked: all {PilotModel.Files.Count} files for {PilotModel.Name} in the package pass size and SHA-256 checks. The encoder denied a concurrent writer until disposal ({clock.ElapsedMilliseconds} ms)");
     }
 
-    /// <summary>
-    /// The speech engine and model from the package turn real (synthesised)
-    /// speech into the right words, on this machine, with nothing downloaded.
-    /// </summary>
-    [Fact]
-    public async Task ThePackagedEngineAndModel_TranscribeSpeech()
+    [PackageFact(speech: true)]
+    public async Task ThePackagedEngineAndModel_RecogniseSpeechKeywords()
     {
-        if (RuntimeDir is not { } runtime || SpeechWav is not { } wav)
-        {
-            Ui.Note("offline-transcription", "NOT CHECKED: PILOT_RUNTIME_DIR or PILOT_SPEECH_WAV is not set");
-            return;
-        }
+        string runtime = RequireRuntime();
+        string? wav = SpeechWav;
+        Assert.True(File.Exists(wav), "PILOT_SPEECH_WAV must identify the synthesised speech file.");
 
         // The native engine this test loads must be the very files the package ships.
         foreach (string dllName in new[] { "onnxruntime.dll", "onnxruntime_providers_shared.dll" })
@@ -96,8 +112,11 @@ public class PilotPackageTests
         foreach (string word in new[] { "quarterly", "report", "finance", "Friday" })
             Assert.Contains(word, text, StringComparison.OrdinalIgnoreCase);
         Ui.Note("offline-transcription",
-            $"checked: the packaged ONNX engine and {PilotModel.DisplayName} transcribed {seconds:F1} s of synthesised speech correctly in {run.Elapsed.TotalSeconds:F1} s " +
+            $"checked: the packaged ONNX engine and {PilotModel.DisplayName} transcribed {seconds:F1} s of synthesised speech and matched all keywords in {run.Elapsed.TotalSeconds:F1} s " +
             $"(model check and load {load.Elapsed.TotalSeconds:F1} s, {Environment.ProcessorCount} logical processors). Transcript: \"{text.Trim()}\"");
+        const string pilotSentence = "Please send the quarterly report to the finance team by Friday.";
+        Ui.Note("offline-verbatim", text.Trim() == pilotSentence
+            ? "exact match to the pilot sentence" : "different from the pilot sentence");
     }
 
     private static string Hash(string path) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));

@@ -1,9 +1,6 @@
 using System.Diagnostics;
-using System.Drawing;
 using System.IO;
-using System.Threading;
 using System.Windows;
-using System.Windows.Forms;
 using WinDictate.Core;
 using WinDictate.UI;
 using WinDictate.UI.Indicators;
@@ -242,7 +239,7 @@ public partial class App : Application
         copyLastItem.Click += async (_, _) =>
         {
             if (_controller == null || !await _controller.CopyLastDictationAsync())
-                Logger.Info("Copy last dictation: nothing to copy");
+                _tray?.ShowBalloonTip(3000, "WinDictate", "Could not copy the last dictation. Please try again.", ToolTipIcon.Warning);
         };
         menu.Items.Add(copyLastItem);
         menu.Opening += (_, _) => copyLastItem.Enabled = _controller?.CanCopyLastDictation == true;
@@ -280,7 +277,7 @@ public partial class App : Application
 
     private string HotkeyHint() => SettingsLogic.TrayHint(_hotkeys!.ActiveHotkeyText, _settings.HandsFree);
 
-    /// <summary>Hands-free is off unless the user has switched it on. A tap is any hold that would otherwise be ignored.</summary>
+    /// <summary>Hands-free is off unless the user has switched it on. A hands-free tap has a minimum threshold of 400 ms.</summary>
     private void ApplyHandsFree()
     {
         _hotkeys!.TapLimitMs = Math.Max(_settings.MinHoldMs, HotkeyMonitor.MinimumTapMs);

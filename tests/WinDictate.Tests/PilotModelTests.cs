@@ -42,7 +42,7 @@ public sealed class PilotModelTests : IDisposable
     }
 
     [Fact]
-    public void AFileOfTheWrongSize_FailsBeforeItIsRead()
+    public void AFileOfTheWrongSize_IsReportedAsWrongSize()
     {
         var (path, size, hash) = FakeFile("approved");
         Assert.Equal(ModelCheck.WrongSize, PilotModel.VerifyFile(path, size + 1, hash));
@@ -129,17 +129,21 @@ public sealed class PilotModelTests : IDisposable
         {
             Assert.False(string.IsNullOrWhiteSpace(handle!.VerifiedPath));
             Assert.True(File.Exists(handle.VerifiedPath));
-            // On Windows, FileShare.Read prevents concurrent write/exclusive open while the handle is held.
             if (OperatingSystem.IsWindows())
             {
-                Assert.Throws<IOException>(() =>
-                    new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None));
+                // Read sharing permits the existing reader. A refusal then isolates the requested write access.
+                foreach (var share in new[] { FileShare.Read, FileShare.None })
+                    Assert.Throws<IOException>(() =>
+                    {
+                        using var writer = new FileStream(path, FileMode.Open, FileAccess.Write, share);
+                    });
             }
         }
 
         // After disposing the handle, the file is unlocked again.
-        using (var writer = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None))
+        foreach (var share in new[] { FileShare.Read, FileShare.None })
         {
+            using var writer = new FileStream(path, FileMode.Open, FileAccess.Write, share);
             Assert.True(writer.CanWrite);
         }
 

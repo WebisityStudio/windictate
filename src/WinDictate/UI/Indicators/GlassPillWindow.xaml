@@ -68,7 +68,6 @@
                       StrokeDashArray="7 7" StrokeDashOffset="7"
                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
 
-                <!-- Notice: the only state with words. -->
                 <StackPanel x:Name="NoticeLayer" Orientation="Horizontal" Opacity="0"
                             HorizontalAlignment="Center" VerticalAlignment="Center">
                     <Ellipse x:Name="NoticeDot" Width="7" Height="7" Margin="0,0,8,0" VerticalAlignment="Center"/>

@@ -118,7 +118,6 @@ public static class Package
             ["RUNTIME_VERSION"] = ctx.RuntimeVersion,
             ["ONNXRUNTIME_VERSION"] = ctx.OnnxRuntimeVersion,
             ["REPO_URL"] = ctx.RepositoryUrl,
-            ["BRANCH_NAME"] = ctx.BranchName,
             ["PACKAGE_NAME"] = ctx.PackageName,
             ["ZIP_NAME"] = ctx.PackageName + ".zip",
             ["SOURCE_ZIP"] = ctx.SourceZipName,
@@ -129,8 +128,6 @@ public static class Package
             ["MODEL_SIZE"] = ctx.Model.SizeBytes.ToString("N0", CultureInfo.InvariantCulture),
             ["MODEL_SIZE_MB"] = (ctx.Model.SizeBytes / 1024 / 1024).ToString(),
             ["MODEL_SHA256"] = ctx.Model.Sha256,
-            ["MODEL_SHA256_SHORT"] = ctx.Model.Sha256[..12],
-            ["MODEL_URL"] = ctx.Model.Url,
             ["MODEL_REPOSITORY"] = ctx.Model.Repository,
             ["MODEL_REVISION"] = ctx.Model.Revision,
             ["MODEL_UPSTREAM_REPOSITORY"] = ctx.Model.UpstreamRepository,
@@ -139,7 +136,10 @@ public static class Package
             ["MODEL_VERIFY_POWERSHELL"] = verifyPs.ToString().TrimEnd(),
             ["RUNTIME_FILE_COUNT"] = files.Count.ToString(),
             ["RUNTIME_SIZE_MB"] = (runtimeBytes / 1024 / 1024).ToString(),
-            ["DIRTY_WARNING"] = ctx.Dirty ? "\n> **WARNING: built from uncommitted changes. This is a dry run, not a release.**\n" : ""
+            ["UNIT_TEST_STATUS"] = ctx.UnitTestsPassed ? "Passed" : "Skipped",
+            ["DIRTY_WARNING"] =
+                (ctx.Dirty ? "\n> **Dry run only. The build includes uncommitted changes. Do not submit.**\n" : "") +
+                (ctx.UnitTestsPassed ? "" : "\n> **Dry run only. Unit tests and source guards were skipped. Do not submit.**\n")
         };
     }
 
@@ -178,6 +178,8 @@ public static class Package
             ["sourceCommit"] = ctx.Commit,
             ["sourceBranch"] = ctx.BranchName,
             ["sourceTreeClean"] = !ctx.Dirty,
+            ["unitTestsPassed"] = ctx.UnitTestsPassed,
+            ["releaseCandidate"] = ctx.ReleaseCandidate,
             ["targetRuntime"] = "win-x64",
             ["selfContained"] = true,
             ["dotnetSdk"] = ctx.SdkVersion,

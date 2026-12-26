@@ -25,7 +25,7 @@ This restricted build is for a controlled workplace pilot: post-event dictation 
 - **No external cleanup.** The optional AI clean-up feature of the open-source version is removed from this build: there is no code, no setting and no endpoint.
 - **No transcript history.** Nothing dictated is saved. The history option of the open-source version is removed.
 - **No audio files.** Audio is held in memory only while recording, is overwritten once the dictation is finished, and is never written to disk.
-- **Clipboard.** When text is pasted, the user's clipboard is put back straight afterwards. Dictated text is marked so that Windows clipboard history and cloud clipboard leave it out.
+- **Clipboard.** WinDictate tries to restore plain text after a paste. It marks dictated text to request exclusion from Windows clipboard history and cloud sync. Failed delivery can replace existing content with recovery text. Check the clipboard if cleanup fails.
 
 ## The user stays in control
 

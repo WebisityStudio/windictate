@@ -35,7 +35,7 @@ public class IndicatorSmokeTests
         }
     }
 
-    [Fact]
+    [DesktopFact]
     public void GlassPill_GoesThroughEveryState_AndStaysOutOfTheWay() => Ui.Run(() =>
     {
         foreach (var look in Cases())
@@ -93,7 +93,7 @@ public class IndicatorSmokeTests
         }
     });
 
-    [Fact]
+    [DesktopFact]
     public void EdgeGlow_GoesThroughEveryState_AndStaysOutOfTheWay() => Ui.Run(() =>
     {
         foreach (var look in Cases())
@@ -135,7 +135,7 @@ public class IndicatorSmokeTests
     });
 
     /// <summary>Nobody is holding a key, so the pill says how to stop for as long as it records.</summary>
-    [Fact]
+    [DesktopFact]
     public void HandsFree_ThePillSaysHowToStop() => Ui.Run(() =>
     {
         foreach (var look in Looks)
@@ -179,7 +179,7 @@ public class IndicatorSmokeTests
     /// Someone who chose the glow sees only the glow, also hands-free: it stays lit in silence,
     /// and the pill appears just once, briefly, before the time limit.
     /// </summary>
-    [Fact]
+    [DesktopFact]
     public void HandsFree_TheGlowStaysLit_WithoutThePill() => Ui.Run(() =>
     {
         foreach (var look in Looks)
@@ -226,7 +226,7 @@ public class IndicatorSmokeTests
         AssertIsQuietOverlay(window);
     }
 
-    [Theory]
+    [DesktopTheory]
     [InlineData(IndicatorStyle.Pill, true)]
     [InlineData(IndicatorStyle.Pill, false)]
     [InlineData(IndicatorStyle.Glow, true)]
@@ -234,13 +234,14 @@ public class IndicatorSmokeTests
     public void Demo_PlaysAWholeDictation_OnEitherStyle(IndicatorStyle style, bool animated) => Ui.Run(() =>
     {
         IndicatorTheme.ForcedAnimations = animated;
-        IDictationIndicator indicator = IndicatorFactory.Create(style);
+        var indicator = new DemoObserver(IndicatorFactory.Create(style));
         try
         {
             IndicatorDemo demo = IndicatorDemo.Play(indicator);
             Assert.True(demo.IsRunning);
             Ui.Pump(4600);
-            Assert.False(demo.IsRunning, "the demo should have reached the done state");
+            Assert.False(demo.IsRunning, "the demo timer should have stopped");
+            Assert.Equal(new[] { "listening", "working", "done" }, indicator.States);
 
             // Words work on both styles: the glow hands them to a small pill.
             indicator.ShowNotice("Didn't catch that", NoticeKind.Warning);
@@ -253,6 +254,25 @@ public class IndicatorSmokeTests
             IndicatorTheme.ForcedAnimations = null;
         }
     });
+
+    private sealed class DemoObserver(IDictationIndicator indicator) : IDictationIndicator
+    {
+        public List<string> States { get; } = [];
+
+        public void ShowListening(IntPtr targetWindow, string hint = "", bool endingSoon = false)
+        {
+            States.Add("listening");
+            indicator.ShowListening(targetWindow, hint, endingSoon);
+        }
+
+        public void ShowWorking() { States.Add("working"); indicator.ShowWorking(); }
+        public void ShowDone() { States.Add("done"); indicator.ShowDone(); }
+        public void SetLevel(float peak) => indicator.SetLevel(peak);
+        public void ShowNotice(string text, NoticeKind kind, int holdMilliseconds = 2000) =>
+            indicator.ShowNotice(text, kind, holdMilliseconds);
+        public void HideNow() => indicator.HideNow();
+        public void Dispose() => indicator.Dispose();
+    }
 
     [Fact]
     public void StyleNames_FromSettings_AreForgiving()

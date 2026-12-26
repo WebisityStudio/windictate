@@ -40,7 +40,6 @@ internal sealed class FakeRecorder : IAudioCapture
 
     public FakeRecorder(string utterance, bool voiced)
     {
-        Utterance = utterance;
         var level = voiced ? 0.02f : 0.0003f;
         Result = new RecordingResult(
             Encoding.UTF8.GetBytes(utterance),
@@ -48,7 +47,6 @@ internal sealed class FakeRecorder : IAudioCapture
             Enumerable.Range(0, 33).Select(_ => new AudioLevel(480, level)).ToArray());
     }
 
-    public string Utterance { get; }
     public RecordingResult Result { get; }
 
     /// <summary>When set, Start() blocks until it completes (a slow Bluetooth headset).</summary>
@@ -123,6 +121,7 @@ internal sealed class FakeSpeech : ISpeechToText
     public readonly ConcurrentDictionary<string, TaskCompletionSource> Gates = new();
     public readonly ConcurrentDictionary<string, string> Texts = new();
     public readonly ConcurrentQueue<string> Transcribed = new();
+    public readonly ConcurrentQueue<string> Started = new();
     public readonly HashSet<string> Failing = new();
 
     public volatile bool Ready = true;   // a model is loaded
@@ -150,6 +149,7 @@ internal sealed class FakeSpeech : ISpeechToText
     public async Task<string> TranscribeAsync(Stream wav, AppSettings settings, CancellationToken ct = default)
     {
         string utterance = new StreamReader(wav).ReadToEnd();
+        Started.Enqueue(utterance);
         if (Gates.TryGetValue(utterance, out var gate)) await gate.Task.WaitAsync(ct);
         lock (Failing)
             if (Failing.Contains(utterance)) throw new InvalidOperationException("speech recognition failed");
@@ -176,6 +176,8 @@ internal sealed class FakeTextTarget : ITextTarget
     public volatile bool PasteGoesNowhere;       // Ctrl+V reaches no text field: nothing reads the clipboard
     public volatile bool OtherProgramReadsFirst; // a clipboard manager reads each new offer before the paste
     public volatile bool SomeoneCopiesDuringPaste; // another program copies something just after Ctrl+V is sent
+    public TaskCompletionSource? PendingRead { get; set; }
+    public Action? BeforeKeep { get; set; }
     private FakeOffer? _offer;
     public Func<bool> KeysHeld { get; set; } = () => false;
 
@@ -210,7 +212,6 @@ internal sealed class FakeTextTarget : ITextTarget
     /// <summary>The user copies formatted text (from Word or a web page): text plus other formats.</summary>
     public void UserCopiesFormatted(string text) => UserCopies(text, otherFormats: true);
 
-    /// <summary>The user copies something themselves.</summary>
     public void UserCopies(string text) => UserCopies(text, otherFormats: false);
 
     private void UserCopies(string? text, bool otherFormats)
@@ -228,6 +229,8 @@ internal sealed class FakeTextTarget : ITextTarget
         get { lock (_lock) return _sequence; }
     }
 
+    public void RenderDelayedText() => _offer!.Render();
+
     public Task<IPasteOffer?> OfferForPasteAsync(string text)
     {
         lock (_lock)
@@ -236,7 +239,7 @@ internal sealed class FakeTextTarget : ITextTarget
             _otherFormats = false;
             _clipboard = text;
             _sequence++;
-            _offer = new FakeOffer(this, _sequence, text, OtherProgramReadsFirst);
+            _offer = new FakeOffer(this, _sequence, OtherProgramReadsFirst);
             return Task.FromResult<IPasteOffer?>(_offer);
         }
     }
@@ -245,11 +248,11 @@ internal sealed class FakeTextTarget : ITextTarget
     private sealed class FakeOffer : IPasteOffer
     {
         private readonly FakeTextTarget _owner;
-        private readonly long _sequence;
+        private long _sequence;
         private readonly bool _readFirstByOther;
         public bool Read;
 
-        public FakeOffer(FakeTextTarget owner, long sequence, string text, bool readFirstByOther)
+        public FakeOffer(FakeTextTarget owner, long sequence, bool readFirstByOther)
         {
             _owner = owner;
             _sequence = sequence;
@@ -257,15 +260,35 @@ internal sealed class FakeTextTarget : ITextTarget
         }
 
         public void PasteSent() { }
-
-        public Task<PasteRead> WaitForReadAsync(int timeoutMs)
+        public void Render()
         {
             lock (_owner._lock)
             {
-                if (_readFirstByOther) return Task.FromResult(PasteRead.Unknown);
-                if (Read) return Task.FromResult(PasteRead.Read);
+                if (_sequence == _owner._sequence)
+                    WrittenSequence = _sequence = ++_owner._sequence;
+            }
+        }
+        public bool? IsCurrent => _owner.ClipboardSequence == _sequence;
+        public long? WrittenSequence { get; private set; }
+
+        public async Task<PasteRead> WaitForReadAsync(int timeoutMs)
+        {
+            if (_owner.PendingRead is { } pending)
+            {
+                await pending.Task.WaitAsync(TimeSpan.FromMilliseconds(timeoutMs));
+                lock (_owner._lock)
+                {
+                    if (_sequence != _owner._sequence) return PasteRead.Replaced;
+                    _owner._delivered.Add("paste:" + _owner._clipboard);
+                    Read = true;
+                }
+            }
+            lock (_owner._lock)
+            {
+                if (_readFirstByOther) return PasteRead.Unknown;
+                if (Read) return PasteRead.Read;
                 // Not read: replaced if someone else has written to the clipboard since the offer.
-                return Task.FromResult(_owner._sequence != _sequence ? PasteRead.Replaced : PasteRead.NotRead);
+                return _owner._sequence != _sequence ? PasteRead.Replaced : PasteRead.NotRead;
             }
         }
 
@@ -277,12 +300,18 @@ internal sealed class FakeTextTarget : ITextTarget
                 if (_owner.ClipboardFails || (text != null && _owner.RejectWrite(text))) return Task.FromResult(ReplaceResult.Failed);
                 _owner._clipboard = text;
                 _owner._otherFormats = false;
-                _owner._sequence++;
+                WrittenSequence = ++_owner._sequence;
                 return Task.FromResult(ReplaceResult.Replaced);
             }
         }
 
-        public Task<bool> KeepAsync() => Task.FromResult(true);
+        public Task<bool> KeepAsync()
+        {
+            _owner.BeforeKeep?.Invoke();
+            if (IsCurrent != true || _owner.ClipboardFails) return Task.FromResult(false);
+            WrittenSequence = _sequence;
+            return Task.FromResult(true);
+        }
 
         public void Dispose() { }
     }
@@ -323,10 +352,14 @@ internal sealed class FakeTextTarget : ITextTarget
         lock (_lock)
         {
             if (InputBlocked) return SendResult.Failed;
-            if (!PasteGoesNowhere)
+            if (!PasteGoesNowhere && PendingRead == null)
             {
                 _delivered.Add("paste:" + _clipboard);
-                if (_offer != null) _offer.Read = true;
+                if (_offer != null)
+                {
+                    _offer.Read = true;
+                    _offer.Render();
+                }
             }
             if (SomeoneCopiesDuringPaste)
             {

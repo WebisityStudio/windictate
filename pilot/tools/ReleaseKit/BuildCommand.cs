@@ -1,7 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Net.Http;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -82,6 +80,8 @@ public sealed class ReleaseContext
     public required DateTimeOffset BuildDate { get; init; }
     public required string SdkVersion { get; init; }
     public required bool Dirty { get; init; }
+    public bool UnitTestsPassed { get; set; }
+    public bool ReleaseCandidate => !Dirty && UnitTestsPassed;
     public required string OutputRoot { get; init; }
     public required ModelRecord Model { get; init; }
     public required string BranchName { get; init; }
@@ -120,8 +120,7 @@ public sealed class ReleaseContext
             if (home.Length > 3)
             {
                 string homeSlash = home.Replace('\\', '/');
-                clean = clean.Replace(home, "<home>", StringComparison.OrdinalIgnoreCase)
-                             .Replace(homeSlash, "<home>", StringComparison.OrdinalIgnoreCase);
+                clean = clean.Replace(homeSlash, "<home>", StringComparison.OrdinalIgnoreCase);
             }
             yield return clean;
         }
@@ -137,6 +136,7 @@ public static class BuildCommand
 {
     public static async Task<int> RunAsync(Options options)
     {
+        string[] privateTerms = Sanitiser.ReadPrivateTerms(options.Get("deny-file"));
         string root = FindRoot();
         string output = Path.GetFullPath(options.Required("out"));
         bool allowDirty = options.Flag("allow-dirty");
@@ -184,6 +184,7 @@ public static class BuildCommand
         {
             ctx.Say("Running the unit tests (includes the guards against network code, cleanup endpoints, history and audio files)");
             Run(root, "dotnet", "test tests/WinDictate.Tests/WinDictate.Tests.csproj -c Release --no-restore", ctx);
+            ctx.UnitTestsPassed = true;
         }
         else ctx.Say("Unit tests SKIPPED (--skip-tests): this package is not a release candidate");
 
@@ -195,7 +196,7 @@ public static class BuildCommand
             "-p:Deterministic=true -p:RestoreLockedMode=true " +
             $"-p:SourceRevisionId={commit} -p:BuildDateUtc={ctx.BuildDate.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ} " +
             $"-o \"{publish}\"", ctx);
-        ctx.RuntimeVersion = RuntimePackVersion(publish);
+        ctx.RuntimeVersion = PackageVersionFromDeps(publish, "runtimepack.Microsoft.NETCore.App.Runtime.win-x64");
         ctx.OnnxRuntimeVersion = PackageVersionFromDeps(publish, "Microsoft.ML.OnnxRuntime");
         CheckPublishOutput(publish, ctx);
 
@@ -214,7 +215,7 @@ public static class BuildCommand
             .Where(f => f.FileName.EndsWith(".onnx", StringComparison.OrdinalIgnoreCase))
             .Select(f => $"01-Runtime/win-x64/models/{f.FileName}")
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var findings = Sanitiser.Scan(ctx.SubmissionDir, options.Get("deny-file"), verifiedModelBinaries);
+        var findings = Sanitiser.ScanWithTerms(ctx.SubmissionDir, privateTerms, verifiedModelBinaries);
         Sanitiser.WriteReport(findings, Path.Combine(ctx.SubmissionDir, "05-Release", "SANITISATION-REPORT.md"), ctx);
         int blocking = findings.Count(f => f.Blocking);
         if (blocking > 0)
@@ -229,7 +230,7 @@ public static class BuildCommand
         string zipHash = Hashing.Sha256Of(ctx.ZipPath);
         Json.WriteUtf8Lf(ctx.ZipPath + ".sha256", $"{zipHash}  {Path.GetFileName(ctx.ZipPath)}\n");
         ctx.Say($"{Path.GetFileName(ctx.ZipPath)}  SHA-256 {zipHash}  ({new FileInfo(ctx.ZipPath).Length / 1024 / 1024} MB)");
-        if (dirty) ctx.Say("REMINDER: built from uncommitted changes. Do not submit this package.");
+        if (!ctx.ReleaseCandidate) ctx.Say("REMINDER: dry run only. Do not submit this package.");
         return 0;
     }
 
@@ -260,7 +261,9 @@ public static class BuildCommand
     private static DateTimeOffset ResolveBuildDate(string? explicitDate, DateTimeOffset commitDate)
     {
         if (!string.IsNullOrWhiteSpace(explicitDate))
-            return DateTimeOffset.Parse(explicitDate, CultureInfo.InvariantCulture);
+            return DateTimeOffset.TryParse(explicitDate, CultureInfo.InvariantCulture, out var date)
+                ? date
+                : throw new ReleaseException("--build-date requires a valid ISO 8601 date.");
 
         string? epoch = Environment.GetEnvironmentVariable("SOURCE_DATE_EPOCH");
         if (!string.IsNullOrWhiteSpace(epoch) &&
@@ -278,10 +281,6 @@ public static class BuildCommand
         string? ciRef = Environment.GetEnvironmentVariable("GITHUB_REF_NAME");
         return !string.IsNullOrWhiteSpace(ciRef) ? ciRef.Trim() : "detached";
     }
-
-    /// <summary>The .NET runtime version the publish bundled, from WinDictate.deps.json.</summary>
-    private static string RuntimePackVersion(string publish) =>
-        PackageVersionFromDeps(publish, "runtimepack.Microsoft.NETCore.App.Runtime.win-x64");
 
     /// <summary>The resolved version of a package or runtime pack in WinDictate.deps.json.</summary>
     private static string PackageVersionFromDeps(string publish, string packageId)

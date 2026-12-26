@@ -26,8 +26,9 @@
 .PARAMETER Model
     Folder containing already-downloaded pinned Parakeet model files (checked against their pinned hashes).
 .PARAMETER DenyFile
-    Text file with private terms (one per line, for example an organisation's name)
-    that must not appear anywhere in the package. Never commit this file.
+    Text file with private terms that must stay out of the package. Supply at least
+    one term, one per line, with two or more characters each. Blank lines and lines
+    starting with # are ignored. Never commit this file.
 .PARAMETER AllowDirty
     Build even with uncommitted changes. The package is then marked as a dry run.
 .PARAMETER SkipTests
@@ -39,10 +40,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)] [string] $Output,
-    [string] $Model,
-    [string] $DenyFile,
-    [string] $BuildDate,
-    [string] $Branch,
+    [ValidateNotNullOrEmpty()] [string] $Model,
+    [ValidateNotNullOrEmpty()] [string] $DenyFile,
+    [ValidateNotNullOrEmpty()] [string] $BuildDate,
+    [ValidateNotNullOrEmpty()] [string] $Branch,
     [switch] $AllowDirty,
     [switch] $SkipTests
 )

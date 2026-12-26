@@ -7,6 +7,15 @@ namespace WinDictate.Tests;
 public sealed class ParakeetCoreTests
 {
     [Fact]
+    public void WavParser_SkipsEmptyAncillaryChunkBeforeAudio()
+    {
+        var source = ParakeetAudio.BuildPcm16MonoWav([16384, -16384]);
+        byte[] wav = [.. source[..36], .. "JUNK"u8, 0, 0, 0, 0, .. source[36..]];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(wav.AsSpan(4), wav.Length - 8);
+        Assert.Equal(new[] { 0.5f, -0.5f }, ParakeetAudio.ParsePcm16MonoWav(wav));
+    }
+
+    [Fact]
     public void WavParser_Reads16KhzMonoPcm16_AndRejectsInvalidHeaders()
     {
         short[] pcm = { 0, 16384, -16384, 32767, -32768 };
@@ -30,30 +39,42 @@ public sealed class ParakeetCoreTests
     {
         // 1.0 s silence, 0.5 s speech, 1.0 s silence at 16 kHz = 40,000 samples
         var samples = new float[40_000];
+        // Quiet but distinct padding reveals a truncated or zero-filled edge.
+        Array.Fill(samples, 0.0001f, 12_800, 3_200);
+        Array.Fill(samples, -0.0001f, 24_000, 3_200);
         for (int i = 16_000; i < 24_000; i++)
             samples[i] = 0.2f * MathF.Sin(i * 0.1f);
+        float[] expected = samples[(16_000 - 3_200)..(24_000 + 3_200)];
 
         float[] trimmed = ParakeetAudio.TrimSilence(samples, sampleRate: 16_000, padMs: 200);
 
         // Expect roughly 0.5 s speech + 0.2 s pad before + 0.2 s pad after = ~0.9 s (14,400 samples)
         Assert.InRange(trimmed.Length, 13_000, 16_000);
-        Assert.True(trimmed.Length < samples.Length / 2);
+        Assert.Equal(expected, trimmed);
     }
 
     [Fact]
     public void LongAudioSplitter_LeavesShortClipsUntouched_AndSplitsLongClipsAtQuietValley()
     {
         var shortClip = new float[16_000 * 10];
-        Assert.Single(ParakeetAudio.SplitLongAudio(shortClip, maxChunkSeconds: 90));
+        shortClip[0] = 0.25f;
+        shortClip[^1] = -0.25f;
+        var whole = Assert.Single(ParakeetAudio.SplitLongAudio(shortClip, maxChunkSeconds: 90));
+        Assert.Equal(shortClip, whole.ToArray());
 
         // 25 s clip with maxChunkSeconds=20 and a quiet gap at 18.0..18.5 s
         var longClip = new float[16_000 * 25];
-        Array.Fill(longClip, 0.25f);
-        for (int i = 16_000 * 18; i < 16_000 * 18 + 8_000; i++) longClip[i] = 0f;
+        for (int i = 0; i < longClip.Length; i++)
+            longClip[i] = 0.25f + i / 1_000_000f;
+        Array.Clear(longClip, 16_000 * 18, 8_000);
+        float[] expected = longClip.ToArray();
 
         var chunks = ParakeetAudio.SplitLongAudio(longClip, sampleRate: 16_000, maxChunkSeconds: 20);
         Assert.Equal(2, chunks.Count);
         Assert.Equal(longClip.Length, chunks.Sum(c => c.Count));
+        Assert.Equal(0, chunks[0].Offset);
+        Assert.Equal(chunks[0].Count, chunks[1].Offset);
+        Assert.Equal(expected, chunks.SelectMany(c => c).ToArray());
         // Split should land inside the silent valley at 18.0..18.5 s (288,000..296,000)
         Assert.InRange(chunks[0].Count, 287_000, 297_000);
     }
@@ -103,6 +124,11 @@ public sealed class ParakeetCoreTests
     [InlineData("Please send the quarterly report, erm.", "Please send the quarterly report.")]
     [InlineData("Well, so we should check this.", "Well, so we should check this.")] // real English words stay untouched
     [InlineData("It is warm in summer.", "It is warm in summer.")] // "um" inside "summer" stays untouched
+    [InlineData("Um.", "")]
+    [InlineData("Uh! Um. we need .5 percent.", "We need .5 percent.")]
+    [InlineData("Um .5 percent.", ".5 percent.")]
+    [InlineData("Done. Um, iPhone works.", "Done. iPhone works.")]
+    [InlineData("Done. Um, we should.", "Done. We should.")]
     public void Tidy_RemovesUnambiguousFillersAndStutters_WithoutAlteringRealWords(string raw, string expected) =>
         Assert.Equal(expected, TranscriptText.Tidy(raw));
 
@@ -142,6 +168,9 @@ public sealed class ParakeetCoreTests
             "please check gdpr and kyc compliance for windictate and parakit today.",
             "GDPR, KYC, WinDictate, parakit=Parakeet");
         Assert.Equal("Please check GDPR and KYC compliance for WinDictate and Parakeet today.", result);
+
+        const string embedded = "Keep xgdpr gdprx 1gdpr gdpr2 _gdpr gdpr_ xparakit parakitx 1parakit parakit2 _parakit parakit_.";
+        Assert.Equal(embedded, TranscriptText.Tidy(embedded, "GDPR, parakit=Parakeet"));
     }
 
     [Fact]

@@ -14,7 +14,7 @@ Microphone
   -> deterministic text tidy in application memory (audio buffers overwritten)
   -> verified insertion into the window and field where the dictation started
   -> user review in the destination application
-  -> transient data disposed: clipboard put back, last dictation forgotten after 2 minutes
+  -> attempt clipboard restoration and expire the last-dictation shortcut after 2 minutes
 ```
 
 There is no server component and no network path. Everything runs in one per-user Windows process, `WinDictate.exe`, in the user's session with standard user rights (`asInvoker`).
@@ -37,10 +37,10 @@ Full inventory with versions, licences and files: `04-Compliance/COMPONENT-INVEN
 1. **Start-up.** Single-instance check; processor (AVX, AVX2, FMA) and Visual C++ runtime check; settings load; first-run pilot notice. The keyboard hook is installed on a dedicated thread, and the tray icon appears. In the background, the model file's size and SHA-256 are checked against values compiled into the program, and the model is loaded. A failed check stops the program with an explanation.
 2. **Hotkey down.** The hook sees Ctrl and Alt held (other keys are not recorded or logged). A session starts: the target window and focused control are noted, and the microphone opens on a worker thread.
 3. **Recording.** Audio buffers (30 ms) are appended to a memory stream. The indicator appears once audio is really flowing. A watchdog ends a session whose key release never arrives (secure desktop, UAC prompt). Lock, sleep, a lost microphone or the 5-minute limit end it too.
-4. **Hotkey up.** The microphone is stopped and closed. With the optional hands-free setting, letting go within the quick-tap time keeps recording instead, and the next press of the shortcut stops it. Recordings shorter than 0.5 s, cancelled ones and ones without voiced audio are discarded (and their buffers overwritten) without being transcribed.
+4. **Hotkey up.** The microphone is stopped and closed. With the optional hands-free setting, letting go before the greater of 400 ms and the quick-tap setting keeps recording instead, and the next press of the shortcut stops it. Recordings shorter than 0.5 s, cancelled ones and ones without voiced audio are discarded (and their buffers overwritten) without being transcribed.
 5. **Transcription.** A queue processes one dictation at a time, in the order spoken, so a new recording can start while an earlier one is being recognised. The audio buffer is overwritten as soon as recognition finishes.
-6. **Insertion.** Waits until no recording is in progress and no modifier key is held. Checks that keyboard focus is still where the dictation started, then pastes or types. A paste offers the text with Windows' delayed rendering, so WinDictate learns when the application reads it, and only then puts the user's clipboard back; if nothing reads it within 2 s, the text stays on the clipboard with a notice. If the clipboard holds anything other than plain text, the text is typed instead so the clipboard is not touched. If insertion is impossible, the text is left on the clipboard with a notice and removed after 2 minutes.
-7. **Exit.** Tray > Exit or `WinDictate.exe --exit`: the hook is removed, the queue stops (dictations not yet inserted are discarded), undelivered text is removed from the clipboard, the model is freed, and the process ends.
+6. **Insertion.** WinDictate checks recording state, workstation locks, modifiers and the target window before sending input. Generic typing repeats those checks between batches. Paste uses delayed rendering and checks ownership before sending Ctrl+V. A clipboard manager can read the text before the destination does. If nothing reads it within two seconds, WinDictate attempts manual recovery. Rich clipboard content prompts a typing attempt first. Failed delivery can still replace that content. See the clipboard table in `DATA-FLOW-AND-PRIVACY.md` for timing and failure cases.
+7. **Exit.** Tray > Exit or `WinDictate.exe --exit` removes the hook, stops the queue, discards pending audio and attempts to clean up recovery text. Shutdown has a bounded wait for clipboard access.
 
 ## Threads
 
@@ -49,7 +49,7 @@ Full inventory with versions, licences and files: `04-Compliance/COMPONENT-INVEN
 | UI (WPF dispatcher) | Tray, windows, indicator |
 | Keyboard hook | `WH_KEYBOARD_LL` callback only: must return within milliseconds |
 | Worker threads | Microphone, transcription, insertion, model check and load |
-| Short-lived clipboard threads | Each clipboard call, with a 2-second limit |
+| Clipboard threads | Reads time out after two seconds. A slow write stays pending so the caller can track the result. The UI thread does not wait during normal insertion |
 
 ## Configuration
 
@@ -68,6 +68,6 @@ Full inventory with versions, licences and files: `04-Compliance/COMPONENT-INVEN
 |---|---|---|
 | Keyboard hook | Observe | Ctrl, Alt, Shift and Win state to detect the shortcut; any other key cancels a session. AltGr's added Ctrl (scan code 0x21D) is ignored, so AltGr never counts as Ctrl+Alt. Keys are never recorded, changed or blocked. Injected keystrokes (including WinDictate's own) are ignored |
 | Focus query | Read | `GetGUIThreadInfo` (window and focused control) when the shortcut goes down and before inserting |
-| Clipboard | Read/write | Only to insert by paste and to put the user's content back. A paste uses delayed rendering (a short-lived message-only window owns the clipboard until the application has read the text). Writes are marked to stay out of clipboard history and cloud clipboard |
+| Clipboard | Read/write | Paste, recovery, Copy last dictation and explicit copy actions. A message-only window owns delayed offers. Conditional writes check the sequence or owner with the clipboard open |
 | `SendInput` | Write | Ctrl+V, or the text as Unicode keystrokes, to the focused application |
 | Process name | Read | The product description of the target program, for the indicator ("Outlook"). Never the window title |

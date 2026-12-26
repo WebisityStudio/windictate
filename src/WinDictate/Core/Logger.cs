@@ -21,10 +21,6 @@ public static class Logger
 
     public static void Init()
     {
-        lock (Sync)
-        {
-            RotateIfNeededLocked();
-        }
         string build = BuildInfo.IsReleaseBuild ? "commit " + BuildInfo.ShortCommit : "developer build";
         Info($"{BuildInfo.Product} {AppVersion} ({build}) starting on {Environment.OSVersion.VersionString}, " +
              $"{Environment.ProcessorCount} logical processors");

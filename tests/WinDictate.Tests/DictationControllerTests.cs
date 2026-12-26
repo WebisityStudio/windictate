@@ -23,7 +23,6 @@ public sealed class DictationControllerTests : IDisposable
         MicOpenTimeoutMs = 1000
     };
 
-    private static readonly InsertionTarget Field1 = new(new IntPtr(42), new IntPtr(7));
     private static readonly InsertionTarget Field2SameWindow = new(new IntPtr(42), new IntPtr(8));
     private static readonly InsertionTarget OtherWindow = new(new IntPtr(43), new IntPtr(9));
 
@@ -63,6 +62,19 @@ public sealed class DictationControllerTests : IDisposable
 
     private async Task DictateAsync(string utterance) => End(await BeginAsync(utterance));
 
+    private async Task DictateAAndWaitForDeliveryAsync()
+    {
+        await DictateAsync("A");
+        await WaitFor(() => _target.Delivered.Length == 1, "the insertion");
+    }
+
+    // The transient paste offer already contains A. Only the notice confirms recovery.
+    private async Task WaitForARecoveryAsync()
+    {
+        await WaitFor(() => OverlayShowed("notice:Not inserted · 2 words in clipboard — press Ctrl+V"), "A's recovery notice");
+        Assert.Equal("Text A. ", _target.Clipboard);
+    }
+
     private static async Task WaitFor(Func<bool> condition, string what, int timeoutMs = 5000)
     {
         var clock = Stopwatch.StartNew();
@@ -84,8 +96,7 @@ public sealed class DictationControllerTests : IDisposable
     public async Task Dictation_IsPasted_WithTrailingSpace_AndNotLeftOnTheClipboard()
     {
         _target.UserCopies("my own text");
-        await DictateAsync("A");
-        await WaitFor(() => _target.Delivered.Length == 1, "the insertion");
+        await DictateAAndWaitForDeliveryAsync();
 
         Assert.Equal(new[] { "paste:Text A. " }, _target.Delivered);
         await WaitFor(() => OverlayShowed("flash:Inserted 2 words"), "the result");
@@ -105,8 +116,7 @@ public sealed class DictationControllerTests : IDisposable
     public async Task PictureOnTheClipboard_IsLeftAlone_AndTheTextIsTypedInstead()
     {
         _target.UserCopiesPicture();
-        await DictateAsync("A");
-        await WaitFor(() => _target.Delivered.Length == 1, "the insertion");
+        await DictateAAndWaitForDeliveryAsync();
         Assert.Equal(new[] { "type:Text A. " }, _target.Delivered);
         Assert.True(_target.ClipboardHasOtherContent, "the picture must still be on the clipboard");
         await WaitFor(() => OverlayShowed("flash:Inserted 2 words"), "the result");
@@ -116,8 +126,7 @@ public sealed class DictationControllerTests : IDisposable
     public async Task FormattedTextOnTheClipboard_IsLeftAlone_AndTheTextIsTypedInstead()
     {
         _target.UserCopiesFormatted("a table from Word");
-        await DictateAsync("A");
-        await WaitFor(() => _target.Delivered.Length == 1, "the insertion");
+        await DictateAAndWaitForDeliveryAsync();
         Assert.Equal(new[] { "type:Text A. " }, _target.Delivered);
         Assert.Equal("a table from Word", _target.Clipboard);
         Assert.True(_target.ClipboardHasOtherContent, "the formatting must survive too");
@@ -191,8 +200,7 @@ public sealed class DictationControllerTests : IDisposable
         int checks = 0;
         _target.KeysHeld = () => Interlocked.Increment(ref checks) <= 3; // a key goes down right at the last moment
 
-        await DictateAsync("A");
-        await WaitFor(() => _target.Delivered.Length == 1, "the insertion");
+        await DictateAAndWaitForDeliveryAsync();
         Assert.Equal(new[] { "paste:Text A. " }, _target.Delivered);
         await WaitFor(() => _target.Clipboard == "my own text", "the clipboard restore");
     }
@@ -213,8 +221,7 @@ public sealed class DictationControllerTests : IDisposable
     public async Task ClipboardUnavailable_InPasteMode_FallsBackToTyping()
     {
         _target.ClipboardFails = true;
-        await DictateAsync("A");
-        await WaitFor(() => _target.Delivered.Length == 1, "the insertion");
+        await DictateAAndWaitForDeliveryAsync();
         Assert.Equal(new[] { "type:Text A. " }, _target.Delivered);
         await WaitFor(() => OverlayShowed("flash:Inserted 2 words"), "the result");
     }
@@ -234,7 +241,7 @@ public sealed class DictationControllerTests : IDisposable
     {
         _target.InputBlocked = true;
         await DictateAsync("A");
-        await WaitFor(() => _target.Clipboard == "Text A. ", "A on the clipboard");
+        await WaitForARecoveryAsync();
         await DictateAsync("B");
         await WaitFor(() => OverlayShowed("notice:Not inserted · 2 dictations in clipboard — press Ctrl+V"), "the notice");
         Assert.Equal("Text A. Text B. ", _target.Clipboard);
@@ -245,7 +252,7 @@ public sealed class DictationControllerTests : IDisposable
     {
         _target.InputBlocked = true;
         await DictateAsync("A");
-        await WaitFor(() => _target.Clipboard == "Text A. ", "A on the clipboard");
+        await WaitForARecoveryAsync();
 
         _target.InputBlocked = false;
         await DictateAsync("B");
@@ -260,7 +267,7 @@ public sealed class DictationControllerTests : IDisposable
     {
         _target.InputBlocked = true;
         await DictateAsync("A");
-        await WaitFor(() => _target.Clipboard == "Text A. ", "A on the clipboard");
+        await WaitForARecoveryAsync();
 
         _target.InputBlocked = false;
         _target.UserCopies("something else");
@@ -312,7 +319,7 @@ public sealed class DictationControllerTests : IDisposable
     {
         _target.InputBlocked = true;
         await DictateAsync("A");
-        await WaitFor(() => _target.Clipboard == "Text A. ", "A on the clipboard");
+        await WaitForARecoveryAsync();
 
         _target.InputBlocked = false;
         _target.TypingStopsPartWay = true;
@@ -394,6 +401,32 @@ public sealed class DictationControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task LockAndUnlockDuringPaste_WithUnchangedFocus_PreventsDispatch()
+    {
+        _target.UserCopies("my own text");
+        int checks = 0;
+        _target.Current = () =>
+        {
+            if (Interlocked.Increment(ref checks) == 1)
+            {
+                Controller.SetWorkstationLocked(true);
+                Controller.SetWorkstationLocked(false);
+            }
+            return _platform.Target;
+        };
+
+        await DictateAsync("A");
+        const string notice = "notice:Not inserted · 2 words in clipboard — press Ctrl+V";
+        await WaitFor(() => OverlayShowed(notice) || _target.Delivered.Length != 0, "the paste outcome");
+        Assert.True(checks > 0);
+        Assert.Empty(_target.Delivered);
+        Assert.True(OverlayShowed(notice));
+        Assert.Equal("Text A. ", _target.Clipboard);
+        Controller.Dispose();
+        Assert.Equal("my own text", _target.Clipboard);
+    }
+
+    [Fact]
     public async Task WhileRecording_EarlierResultsDoNotTakeOverTheOverlay()
     {
         var a = _speech.Hold("A");
@@ -454,6 +487,27 @@ public sealed class DictationControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task QuickTapAfterRecoveryNotice_HidesListeningAndPreservesTheWaitingText()
+    {
+        _timings = Fast with { NoticeHoldMs = 10_000 };
+        _target.InputBlocked = true;
+        var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Controller.StatusChanged += status => { if (status == "Ready") idle.TrySetResult(); };
+        await DictateAsync("A");
+        await WaitForARecoveryAsync();
+        await idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        _settings.MinHoldMs = 5_000;
+        Controller.UpdateSettings(_settings);
+        long id = await BeginAsync("B");
+        await WaitFor(() => _overlay.Calls.LastOrDefault() == "listening", "the new listening indicator");
+        End(id);
+        await WaitFor(() => _overlay.Calls.LastOrDefault() == "hide", "the second recording to hide");
+        Assert.Equal(new[] { "A" }, _speech.Transcribed);
+        Assert.Equal("Text A. ", _target.Clipboard);
+    }
+
+    [Fact]
     public async Task SilentClip_SaysNoSpeechDetected_WithoutTranscribing()
     {
         End(await BeginAsync("A", voiced: false));
@@ -467,8 +521,7 @@ public sealed class DictationControllerTests : IDisposable
     public async Task TrailingSpaceOff_InsertsTheTextAsIs()
     {
         _settings.AddTrailingSpace = false;
-        await DictateAsync("A");
-        await WaitFor(() => _target.Delivered.Length == 1, "the insertion");
+        await DictateAAndWaitForDeliveryAsync();
         Assert.Equal(new[] { "paste:Text A." }, _target.Delivered);
     }
 
@@ -478,8 +531,7 @@ public sealed class DictationControllerTests : IDisposable
         _settings.InsertMode = "type";
         _target.UserCopies("my own text");
         long before = _target.ClipboardSequence;
-        await DictateAsync("A");
-        await WaitFor(() => _target.Delivered.Length == 1, "the insertion");
+        await DictateAAndWaitForDeliveryAsync();
         Assert.Equal(new[] { "type:Text A. " }, _target.Delivered);
         await Settle();
         Assert.Equal(before, _target.ClipboardSequence); // not even briefly replaced
@@ -589,7 +641,7 @@ public sealed class DictationControllerTests : IDisposable
     public async Task BackToBack_InDifferentWindows_EachGoesOnlyWhereItWasDictated()
     {
         var a = _speech.Hold("A");
-        await DictateAsync("A");          // dictated into Field1
+        await DictateAsync("A");          // dictated into the initial field
         _platform.Target = OtherWindow;   // user moves on and dictates B elsewhere
         await DictateAsync("B");
         a.SetResult();
@@ -625,8 +677,7 @@ public sealed class DictationControllerTests : IDisposable
     public async Task NoModelLoadedYet_TheFirstDictationLoadsIt()
     {
         _speech.Ready = false;
-        await DictateAsync("A");
-        await WaitFor(() => _target.Delivered.Length == 1, "the insertion");
+        await DictateAAndWaitForDeliveryAsync();
         Assert.Equal(1, _speech.EnsureCalls);
     }
 
@@ -634,8 +685,7 @@ public sealed class DictationControllerTests : IDisposable
     public async Task MissedResumeEvent_DoesNotStallLaterDictations()
     {
         Controller.SetSuspended(true); // the matching resume never arrives
-        await DictateAsync("A");
-        await WaitFor(() => _target.Delivered.Length == 1, "the insertion");
+        await DictateAAndWaitForDeliveryAsync();
         Assert.Equal(new[] { "paste:Text A. " }, _target.Delivered);
     }
 
@@ -643,8 +693,7 @@ public sealed class DictationControllerTests : IDisposable
     public async Task MissedUnlockEvent_DoesNotStallLaterDictations()
     {
         Controller.SetWorkstationLocked(true); // the matching unlock never arrives
-        await DictateAsync("A");               // ...but the user is plainly back at the keyboard
-        await WaitFor(() => _target.Delivered.Length == 1, "the insertion");
+        await DictateAAndWaitForDeliveryAsync(); // ...but the user is plainly back at the keyboard
         Assert.Equal(new[] { "paste:Text A. " }, _target.Delivered);
     }
 
@@ -678,6 +727,7 @@ public sealed class DictationControllerTests : IDisposable
 
         hung.OpenGate.SetResult(); // the driver finally returns: the device is closed
         await WaitFor(() => hung.Stopped && hung.Disposed, "the late microphone to close");
+        Assert.All(hung.Result.WavBytes, b => Assert.Equal(0, b));
     }
 
     [Fact]
@@ -700,6 +750,23 @@ public sealed class DictationControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task InterruptedOffer_ExpiresEvenWhenRetryHadToType()
+    {
+        _timings = Fast with { RecoveryClearMs = 300 };
+        _target.UserCopies("old");
+        int sends = 0;
+        _target.KeysHeld = () => Interlocked.Increment(ref sends) == 1;
+        _target.RejectWrite = text => text == "old";
+        _target.BeforeKeep = () => _target.RejectWrite = _ => true;
+        await DictateAAndWaitForDeliveryAsync();
+        Assert.Equal(new[] { "type:Text A. " }, _target.Delivered);
+        Assert.Equal("Text A. ", _target.Clipboard);
+        _target.RejectWrite = _ => false;
+        _target.ClipboardFails = false;
+        await WaitFor(() => _target.Clipboard == "old", "the overdue clipboard restore");
+    }
+
+    [Fact]
     public async Task KeyPressedJustBeforeSending_UsersClipboardSurvivesAFailedRestore()
     {
         _target.UserCopies("my own text");
@@ -708,8 +775,7 @@ public sealed class DictationControllerTests : IDisposable
         int restores = 0;
         _target.RejectWrite = text => text == "my own text" && Interlocked.Increment(ref restores) == 1;
 
-        await DictateAsync("A");
-        await WaitFor(() => _target.Delivered.Length == 1, "the insertion");
+        await DictateAAndWaitForDeliveryAsync();
         // The retry must not mistake the transcript for the user's own clipboard text.
         await WaitFor(() => _target.Clipboard == "my own text", "the user's clipboard back");
     }
@@ -750,6 +816,26 @@ public sealed class DictationControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Shutdown_OverwritesBothTheActiveAndQueuedRecordings()
+    {
+        _speech.Hold("A");
+        await DictateAsync("A");
+        await WaitFor(() => _speech.Started.Contains("A"), "A to enter transcription");
+        await DictateAsync("B");
+        var recorders = _platform.Created;
+        Assert.Equal(2, recorders.Length);
+        await WaitFor(() => recorders[1].Stopped && recorders[1].Disposed, "B to finish recording");
+        Assert.All(recorders, r => Assert.Contains(r.Result.WavBytes, b => b != 0));
+
+        Controller.Dispose();
+
+        await WaitFor(() => recorders.All(r => r.Result.WavBytes.All(b => b == 0)), "both recordings to be overwritten");
+        Assert.Equal(new[] { "A" }, _speech.Started);
+        Assert.Empty(_speech.Transcribed);
+        Assert.Empty(_target.Delivered);
+    }
+
+    [Fact]
     public async Task Audio_IsOverwritten_WhenADictationIsCancelled()
     {
         var recorder = _platform.Expect("A");
@@ -783,7 +869,6 @@ public sealed class DictationControllerTests : IDisposable
         Assert.Equal("copied meanwhile", _target.Clipboard);
         Assert.Empty(_target.Delivered);
 
-        _target.SomeoneCopiesDuringPaste = false;
         Assert.True(Controller.CanCopyLastDictation);
         Assert.True(await Controller.CopyLastDictationAsync());
         Assert.Equal("Text A. ", _target.Clipboard);
@@ -804,12 +889,28 @@ public sealed class DictationControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task ExpiredRecovery_RetriesATransientRestoreFailure()
+    {
+        _timings = Fast with { RecoveryClearMs = 300 };
+        _target.UserCopies("my own text");
+        _target.InputBlocked = true;
+        int attempts = 0;
+        _target.RejectWrite = text => text == "my own text" && Interlocked.Increment(ref attempts) == 1;
+
+        await DictateAsync("A");
+        await WaitForARecoveryAsync();
+        await WaitFor(() => _target.Clipboard == "my own text", "the retry to restore the clipboard");
+        Assert.Equal(2, attempts);
+        Assert.Empty(_target.Delivered);
+    }
+
+    [Fact]
     public async Task UndeliveredText_IsNotTouched_OnceTheUserHasCopiedSomethingElse()
     {
         _timings = Fast with { RecoveryClearMs = 300 };
         _target.InputBlocked = true;
         await DictateAsync("A");
-        await WaitFor(() => _target.Clipboard == "Text A. ", "A on the clipboard");
+        await WaitForARecoveryAsync();
 
         _target.UserCopies("copied after the notice");
         await Task.Delay(600);
@@ -822,7 +923,7 @@ public sealed class DictationControllerTests : IDisposable
         _target.UserCopies("my own text");
         _target.InputBlocked = true;
         await DictateAsync("A");
-        await WaitFor(() => _target.Clipboard == "Text A. ", "A on the clipboard");
+        await WaitForARecoveryAsync();
 
         Controller.Dispose();
         Assert.Equal("my own text", _target.Clipboard);
@@ -833,11 +934,9 @@ public sealed class DictationControllerTests : IDisposable
     {
         _timings = Fast with { RecoveryClearMs = 300 };
         _target.UserCopies("my own text");
-        await DictateAsync("A");
-        await WaitFor(() => _target.Delivered.Length == 1, "the insertion");
+        await DictateAAndWaitForDeliveryAsync();
         await WaitFor(() => _target.Clipboard == "my own text", "the clipboard restore");
 
-        // The paste went nowhere (no text box had focus): copy it from the tray menu.
         // It is remembered just after the clipboard is put back, so allow for that moment.
         await WaitFor(() => Controller.CanCopyLastDictation, "the last dictation to be remembered");
         Assert.True(await Controller.CopyLastDictationAsync());
@@ -864,7 +963,8 @@ public sealed class DictationControllerTests : IDisposable
     {
         const string secret = "Quartz zebra invoice forty four seventy one.";
         Directory.CreateDirectory(AppSettings.DataDir);
-        Logger.Info("controller test: start of the no-text-on-disk check"); // the log exists and is scanned below
+        string marker = $"privacy-test-{Guid.NewGuid():N}";
+        Logger.Info(marker);
         _speech.Texts["A"] = secret;
         _speech.Texts["B"] = secret;
         await DictateAsync("A");
@@ -874,6 +974,7 @@ public sealed class DictationControllerTests : IDisposable
         await WaitFor(() => OverlayShowed("notice:Not inserted · 7 words in clipboard — press Ctrl+V"), "B's notice");
         Controller.Dispose();
 
+        bool markerFound = false;
         foreach (string file in Directory.EnumerateFiles(AppSettings.DataDir, "*", SearchOption.AllDirectories))
         {
             string name = Path.GetFileName(file);
@@ -882,9 +983,12 @@ public sealed class DictationControllerTests : IDisposable
             string content;
             using (var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
                 content = reader.ReadToEnd();
+            if (name is "windictate.log" or "windictate.log.old")
+                markerFound |= content.Contains(marker, StringComparison.Ordinal);
             Assert.DoesNotContain("Quartz", content, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("zebra", content, StringComparison.OrdinalIgnoreCase);
         }
+        Assert.True(markerFound, "This run's start marker was missing from both logs.");
     }
 
     // ----- Hands-free -----

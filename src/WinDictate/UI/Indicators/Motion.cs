@@ -55,8 +55,7 @@ internal static class Motion
             // nothing jumps (or vanishes) during the wait.
             var element = (DependencyObject)target;
             double current = (double)element.GetValue(property);
-            target.BeginAnimation(property, null);
-            element.SetValue(property, current);
+            Set(target, property, current);
             animation.BeginTime = TimeSpan.FromMilliseconds(delayMilliseconds);
         }
         if (completed != null) animation.Completed += (_, _) => completed();

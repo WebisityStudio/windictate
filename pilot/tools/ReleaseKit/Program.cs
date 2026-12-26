@@ -1,13 +1,6 @@
 using ReleaseKit;
 
-// WinDictate restricted pilot release tool. Usage:
-//
-//   dotnet run --project pilot/tools/ReleaseKit -c Release -- build  --out <folder> [--model <file>] [--allow-dirty] [--skip-tests] [--deny-file <file>]
-//   dotnet run --project pilot/tools/ReleaseKit -c Release -- verify --path <submission folder or zip folder>
-//   dotnet run --project pilot/tools/ReleaseKit -c Release -- sanitise --path <folder> [--deny-file <file>]
-//
-// "build" is what pilot/build-release.ps1 runs. Exit code 0 means every step,
-// check and scan passed; anything else means the package must not be used.
+// See Usage() for options. A successful dry run still cannot be submitted.
 
 try
 {
@@ -24,6 +17,12 @@ catch (ReleaseException ex)
 {
     Console.Error.WriteLine();
     Console.Error.WriteLine("RELEASE FAILED: " + ex.Message);
+    return 1;
+}
+catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+{
+    // Operating system errors can contain file names that the scan must withhold.
+    Console.Error.WriteLine("RELEASE FAILED: Could not read or write a required file or archive.");
     return 1;
 }
 
@@ -53,10 +52,23 @@ namespace ReleaseKit
             for (int i = 1; i < args.Length; i++)
             {
                 if (!args[i].StartsWith("--", StringComparison.Ordinal))
-                    throw new ReleaseException($"Unexpected argument: {args[i]}");
-                string name = args[i][2..];
+                    throw new ReleaseException("Expected a named option.");
+                string name = args[i][2..].ToLowerInvariant();
+                bool flag = name is "allow-dirty" or "skip-tests";
+                bool supported = options.Command switch
+                {
+                    "build" => flag || name is "out" or "model" or "build-date" or "branch" or "deny-file",
+                    "verify" => name == "path",
+                    "sanitise" or "sanitize" => name is "path" or "deny-file",
+                    _ => false
+                };
+                if (!supported) throw new ReleaseException("Unknown option for this command. See ReleaseKit usage.");
+                if (options.Flag(name)) throw new ReleaseException($"Duplicate option --{name}.");
                 bool hasValue = i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal);
-                options._values[name] = hasValue ? args[++i] : null;
+                if (flag && hasValue) throw new ReleaseException($"--{name} takes no value.");
+                if (!flag && (!hasValue || string.IsNullOrWhiteSpace(args[i + 1])))
+                    throw new ReleaseException($"--{name} requires a value.");
+                options._values[name] = flag ? null : args[++i];
             }
             return options;
         }

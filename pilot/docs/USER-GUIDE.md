@@ -19,7 +19,7 @@ Each dictation can be up to 5 minutes long. You can start the next dictation whi
 
 ### Hands-free, for longer dictation
 
-If holding the keys is tiring, switch on **Hands-free** in Settings > Advanced. Then:
+If holding the keys is tiring, switch on **Hands-free** in Settings > Advanced. A tap means releasing the shortcut in under 400 milliseconds, or under the **Quick taps** value if you set it higher. At the threshold or longer, releasing ends the recording.
 
 1. **Tap Ctrl+Alt** and let go straight away. The indicator stays on screen for as long as the microphone is on: the pill also says "Ctrl+Alt to stop", and the Edge glow just stays lit.
 2. **Speak** for as long as you need, up to 5 minutes. "Stops in 30 seconds" appears before the limit (for a few seconds, if you use the Edge glow); what you said up to then is kept.
@@ -38,10 +38,10 @@ If holding the keys is tiring, switch on **Hands-free** in Settings > Advanced. 
 | Message | What to do |
 |---|---|
 | "Didn't catch that" | Nothing was heard. Hold a moment longer and speak up |
-| "Copied. Press Ctrl+V" | The text could not be put in (for example Windows refused the keystrokes). It is on the clipboard: click where it should go and press Ctrl+V within 2 minutes |
+| "Not inserted … press Ctrl+V" | The text could not be put in (for example Windows refused the keystrokes). It is on the clipboard: click where it should go and press Ctrl+V within 2 minutes |
 | "Focus moved. Press Ctrl+V" | You clicked into another window or field before the text was ready, so it was not typed there. Go back and press Ctrl+V |
 | "Partly typed. Check, then Ctrl+V" | Windows stopped accepting keystrokes part-way. Delete the partial text and press Ctrl+V |
-| "Check it arrived. If not, Ctrl+V" | The paste may not have gone in: no text field had the cursor, or Windows only partly accepted the keystrokes. Look first, so you do not paste it twice; if it is not there, click where it should go and press Ctrl+V |
+| "May have been inserted … check, then Ctrl+V" | The paste may not have gone in: no text field had the cursor, or Windows only partly accepted the keystrokes. Look first, so you do not paste it twice; if it is not there, click where it should go and press Ctrl+V |
 | "Not pasted. Use Copy last dictation" | Something else was copied just as the text was being pasted, so WinDictate left the clipboard alone. Right-click the WinDictate icon next to the clock, choose **Copy last dictation** (within 2 minutes), then click where the text should go and press Ctrl+V |
 | "Microphone disconnected" | The headset was unplugged or stopped working. Reconnect it and dictate again |
 | "Microphone wasn't ready" / "Microphone not responding" | The microphone took too long to start. Wait for the moving bars before speaking, or choose another microphone in Settings |
@@ -49,7 +49,7 @@ If holding the keys is tiring, switch on **Hands-free** in Settings > Advanced. 
 
 ## The text went nowhere?
 
-If you let go while the cursor was not in a text box, WinDictate notices that nothing took the text, says "Check it arrived. If not, Ctrl+V", and leaves it on the clipboard for 2 minutes. If a dictation went somewhere you did not mean, right-click the WinDictate icon in the notification area (next to the clock) within 2 minutes, choose **Copy last dictation**, then click where it should go and press Ctrl+V.
+A notice that says **May have been inserted** means you should check the destination before pressing Ctrl+V. A clipboard reader can make a paste look successful even if the text field missed it. If the clipboard changed, check what is in it first. You can recover a recent successful dictation or one interrupted by another copy through **Copy last dictation** in the tray menu for two minutes.
 
 ## The tray icon
 
@@ -57,7 +57,7 @@ Right-click the microphone icon next to the clock:
 
 | Item | What it does |
 |---|---|
-| Enabled | Untick to pause dictation (for example during a call); tick to resume |
+| Enabled | Untick to pause. This stops the microphone and can still process speech already recorded. Use **Esc** to discard it instead. Release the keys before starting again after you resume |
 | Copy last dictation | Puts your last dictation on the clipboard (available for 2 minutes) |
 | Settings… | Indicator style, microphone, typing or pasting, custom words |
 | About… | Version, build and privacy details; the pilot notice |
@@ -70,7 +70,7 @@ Right-click the microphone icon next to the clock:
 - **Space after each dictation**: on by default so sentences do not run together.
 - **Microphone**: **Test** shows a moving bar when it hears you; nothing is recorded. Choose a specific microphone under Advanced.
 - **Advanced**: shortcut keys (if Ctrl+Alt clashes with another program), hands-free, quick taps, pasting or typing, microphone, custom words.
-- **Privacy (fixed in this pilot)**: no history, the clipboard is always put back, no network. These cannot be changed.
+- **Privacy (fixed in this pilot)**. No dictation history or network access. WinDictate tries to restore plain text after pasting. If delivery fails, recovery can replace a picture or formatting. Save anything important first.
 
 ## Good habits
 

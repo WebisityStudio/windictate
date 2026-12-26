@@ -35,11 +35,20 @@ public class HotkeyWatchdogTests
         var monitor = new HotkeyMonitor("Ctrl+Alt") { PhysicalKeyCheck = keyboard.ContainsKey };
         int ends = 0;
         monitor.SessionEnded += (_, _) => Interlocked.Increment(ref ends);
-        using var watchdog = new HotkeyWatchdog(monitor, intervalMs: 10);
 
         monitor.OnKeyEvent(LCtrl, true); keyboard[LCtrl] = 0;
         monitor.OnKeyEvent(LAlt, true); keyboard[LAlt] = 0;
-        await Task.Delay(300);
+        // With no more hook events, only the timer can probe the held shortcut.
+        int checks = 0;
+        var checkedRepeatedly = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        monitor.PhysicalKeyCheck = vk =>
+        {
+            if (vk == LAlt && Interlocked.Increment(ref checks) == 30)
+                checkedRepeatedly.SetResult();
+            return keyboard.ContainsKey(vk);
+        };
+        using var watchdog = new HotkeyWatchdog(monitor, intervalMs: 10);
+        await checkedRepeatedly.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal(0, Volatile.Read(ref ends));
         Assert.True(monitor.NeedsWatchdog);

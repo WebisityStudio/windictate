@@ -10,6 +10,16 @@ public class MicrophoneSelectorTests
     private const string DockMic = "Microphone (USB Audio Device)";
 
     [Fact]
+    public void SettingsTest_RequiresSameUniqueDeviceAtSelectedIndex()
+    {
+        Assert.True(MicrophoneSelector.MatchesSelection(Headset, 1, [Laptop, Headset]));
+        Assert.False(MicrophoneSelector.MatchesSelection(Headset, 1, [Headset, Laptop]));
+        Assert.False(MicrophoneSelector.MatchesSelection(Headset, 1, [Laptop]));
+        Assert.False(MicrophoneSelector.MatchesSelection(Headset, 1, [Headset.ToLowerInvariant(), Headset]));
+        Assert.False(MicrophoneSelector.MatchesSelection("", 0, [""]));
+    }
+
+    [Fact]
     public void ChosenMicrophone_IsFound_AfterIndexesShift()
     {
         // Chosen while undocked as index 1; docking inserts a device before it.

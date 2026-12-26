@@ -16,6 +16,8 @@ WinDictate Restricted Pilot {{VERSION}}. The program folder `01-Runtime/win-x64`
 
 ### With the reference script (per user, no administrator rights)
 
+**Use a dedicated program folder.** The script replaces the entire destination. It can also remove existing sibling folders with the same name ending in `.previous` or `.staging`. Check all three paths first. Stop if they hold anything you need to keep.
+
 From the `01-Runtime` folder:
 
 ```powershell

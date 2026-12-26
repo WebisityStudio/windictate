@@ -75,11 +75,12 @@ public static class TranscriptText
     // Never touches real English words such as "so", "like", "well", "actually" or "err",
     // nor capitals: ERM (enterprise risk management), ER and UM are abbreviations.
     private const string Filler = "(?:[Uu]m+|[Uu]h+|[Ee]r(?:m+)?|[Hh]mm+)";
+    private const string FillerEnd = @"\b(?:[.!?]+(?=\s|$))?[,\s]*";
     private static readonly Regex LeadingFiller =
-        new(@"^(?:(?:" + Filler + @"|[Aa]h+)\b[,\s]*)+", RegexOptions.CultureInvariant);
+        new(@"^(?:(?:" + Filler + @"|[Aa]h+)" + FillerEnd + ")+", RegexOptions.CultureInvariant);
     // At the start of a later sentence: "Done. Um, we should" -> "Done. We should".
     private static readonly Regex SentenceStartFiller =
-        new(@"([.!?]\s+)(?:" + Filler + @"\b[,\s]*)+(\p{L})", RegexOptions.CultureInvariant);
+        new(@"([.!?]\s+)(?:" + Filler + FillerEnd + @")+(\p{L}+)", RegexOptions.CultureInvariant);
     // A sentence of its own at the end: "Done. Um." -> "Done."
     private static readonly Regex TrailingFillerSentence =
         new(@"(?<=[.!?])\s+" + Filler + @"\b[.!?]?$", RegexOptions.CultureInvariant);
@@ -144,7 +145,7 @@ public static class TranscriptText
         if (text.Length == 0) return "";
 
         text = LeadingFiller.Replace(text, "");
-        text = SentenceStartFiller.Replace(text, m => m.Groups[1].Value + m.Groups[2].Value.ToUpperInvariant());
+        text = SentenceStartFiller.Replace(text, m => m.Groups[1].Value + CapitaliseStart(m.Groups[2].Value));
         text = TrailingFillerSentence.Replace(text, "");
         text = MidFiller.Replace(text, m => m.Value.StartsWith(',') && m.Value.EndsWith(',') ? ", " : " ");
         text = TrailingFiller.Replace(text, "$1");
@@ -156,16 +157,18 @@ public static class TranscriptText
 
         if (text.Length == 0) return "";
 
-        // Capitalise the first letter if filler removal exposed a lowercase sentence start,
-        // but not in names written that way (iPhone, eBay).
-        if (char.IsLower(text[0]) && !text.TakeWhile(char.IsLetter).Any(char.IsUpper))
-            text = char.ToUpperInvariant(text[0]) + text[1..];
+        text = CapitaliseStart(text);
 
         if (!string.IsNullOrWhiteSpace(vocabularyHint))
             text = ApplyCustomWords(text, vocabularyHint);
 
         return text.Trim();
     }
+
+    // Keep deliberate mixed case in names such as iPhone and eBay.
+    private static string CapitaliseStart(string text) =>
+        char.IsLower(text[0]) && !text.TakeWhile(char.IsLetter).Any(char.IsUpper)
+            ? char.ToUpperInvariant(text[0]) + text[1..] : text;
 
     /// <summary>
     /// Applies user-entered custom words deterministically after recognition.
@@ -183,7 +186,6 @@ public static class TranscriptText
 
         foreach (string entry in entries)
         {
-            if (entry.Length == 0) continue;
             int eq = entry.IndexOf('=');
             string find;
             string replace;
@@ -197,7 +199,6 @@ public static class TranscriptText
                 find = entry;
                 replace = entry;
             }
-            if (find.Length == 0 || replace.Length == 0) continue;
 
             // Match whole tokens only so partial substrings inside other words are never altered.
             var pattern = new Regex($@"(?<![\p{{L}}\p{{N}}_]){Regex.Escape(find)}(?![\p{{L}}\p{{N}}_])",

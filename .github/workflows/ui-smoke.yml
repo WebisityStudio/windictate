@@ -38,6 +38,7 @@ jobs:
 
       - name: Run the Windows smoke tests
         env:
+          WINDICTATE_UI_SMOKE_DISPOSABLE: '1'
           UI_SMOKE_OUT: '${{ github.workspace }}\ui-smoke-out'
         run: dotnet test tests/WinDictate.UiSmoke/WinDictate.UiSmoke.csproj -c Release --no-restore --logger "console;verbosity=normal"
 

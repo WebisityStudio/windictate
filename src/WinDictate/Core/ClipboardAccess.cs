@@ -9,8 +9,8 @@ namespace WinDictate.Core;
 /// never on the WPF dispatcher or the keyboard-hook thread. OLE clipboard calls
 /// can block: SetDataObject retries while another app holds the clipboard, and
 /// emptying or reading it sends messages to the current owner, which can hang
-/// if that app is unresponsive. A call that runs out of time is reported as
-/// failed and its thread is abandoned (background thread, ends with the app).
+/// if that app is unresponsive. Reads can time out. Once a write starts, retain
+/// its result so a slow write cannot silently outlive its ownership record.
 /// Clipboard contents are never logged.
 /// </summary>
 internal static class ClipboardAccess
@@ -41,7 +41,7 @@ internal static class ClipboardAccess
         {
             Clipboard.SetDataObject(PrivateText(text), true, 10, 50);
             return true;
-        }, false, "Clipboard write");
+        }, false, "Clipboard write", write: true);
 
     /// <summary>The text plus the "do not keep in history or sync" markers.</summary>
     internal static DataObject PrivateText(string text)
@@ -78,21 +78,22 @@ internal static class ClipboardAccess
         {
             Clipboard.Clear();
             return true;
-        }, false, "Clipboard clear");
+        }, false, "Clipboard clear", write: true);
 
     /// <summary>The names of the formats on the clipboard right now (for the Windows tests).</summary>
     internal static Task<string[]> TryGetFormatsAsync() =>
         RunAsync(() => Clipboard.GetDataObject()?.GetFormats(autoConvert: false) ?? Array.Empty<string>(),
             Array.Empty<string>(), "Clipboard formats");
 
-    private static async Task<T> RunAsync<T>(Func<T> operation, T failed, string what)
+    internal static async Task<T> RunAsync<T>(Func<T> operation, T failed, string what, bool write = false)
     {
         var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        long start = Environment.TickCount64;
         var thread = new Thread(() =>
         {
             try
             {
-                var result = operation();
+                var result = Environment.TickCount64 - start < TimeLimit.TotalMilliseconds ? operation() : failed;
                 // Too late: the caller has already treated this call as failed.
                 if (!done.TrySetResult(result))
                     Logger.Warn($"{what} completed only after it had timed out");
@@ -118,6 +119,12 @@ internal static class ClipboardAccess
 
         var finished = await Task.WhenAny(done.Task, Task.Delay(TimeLimit)).ConfigureAwait(false);
         if (finished == done.Task) return await done.Task.ConfigureAwait(false);
+        if (write)
+        {
+            Logger.Warn($"{what} is still pending after {TimeLimit.TotalSeconds:0} s");
+            return await done.Task.ConfigureAwait(false);
+        }
+        if (!done.TrySetResult(failed)) return await done.Task.ConfigureAwait(false);
         Logger.Warn($"{what} timed out after {TimeLimit.TotalSeconds:0} s (another app may be holding the clipboard)");
         return failed;
     }

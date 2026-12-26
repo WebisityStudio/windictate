@@ -72,8 +72,8 @@ public sealed class HotkeyMonitor
     // Toggled from the UI thread, read on the keyboard-hook thread.
     private volatile bool _enabled = true;
 
-    /// <summary>False: the hotkey starts nothing. Switching it off also ends a hands-free
-    /// session, so "paused" always means the microphone is off.</summary>
+    /// <summary>Pausing stops any recording. On resume, a shortcut that is still
+    /// held must be fully released before it can start another session.</summary>
     public bool Enabled
     {
         get => _enabled;
@@ -81,8 +81,11 @@ public sealed class HotkeyMonitor
         {
             lock (_sync)
             {
+                if (_enabled == value) return;
                 _enabled = value;
-                if (!value && _handsFree) EndSessionLocked(SessionEndReason.Stopped);
+                _down.Clear();
+                SetPoisonedLocked(value && AnyRequiredPhysicallyDown());
+                if (!value) EndSessionLocked(SessionEndReason.Stopped);
             }
         }
     }
@@ -212,6 +215,7 @@ public sealed class HotkeyMonitor
 
         lock (_sync)
         {
+            if (!_enabled) return;
             bool relevant = _required.Any(t => t.Contains(vk));
 
             if (down && !relevant)
@@ -246,7 +250,7 @@ public sealed class HotkeyMonitor
             }
 
             bool comboDown = ComboDownLocked();
-            if (!_session && comboDown && !_poisoned && _enabled)
+            if (!_session && down && relevant && comboDown && !_poisoned)
                 StartSessionLocked();
             else if (_handsFree)
             {
@@ -258,7 +262,7 @@ public sealed class HotkeyMonitor
             }
             else if (_session && !comboDown)
             {
-                if (!down && _handsFreeAllowed && _enabled && Clock() - _sessionStartedAt < _tapLimitMs)
+                if (!down && _handsFreeAllowed && Clock() - _sessionStartedAt < _tapLimitMs)
                     GoHandsFreeLocked();
                 else
                     EndSessionLocked(SessionEndReason.Released);
@@ -416,20 +420,17 @@ public sealed class HotkeyMonitor
     // because handlers may be running on the hook thread.
     private static void Raise(Action? handler)
     {
-        if (handler == null) return;
-        try { handler(); } catch (Exception ex) { ReportHandlerFailure(ex); }
+        try { handler?.Invoke(); } catch (Exception ex) { ReportHandlerFailure(ex); }
     }
 
     private static void Raise<T>(Action<T>? handler, T arg)
     {
-        if (handler == null) return;
-        try { handler(arg); } catch (Exception ex) { ReportHandlerFailure(ex); }
+        try { handler?.Invoke(arg); } catch (Exception ex) { ReportHandlerFailure(ex); }
     }
 
     private static void Raise<T1, T2>(Action<T1, T2>? handler, T1 arg1, T2 arg2)
     {
-        if (handler == null) return;
-        try { handler(arg1, arg2); } catch (Exception ex) { ReportHandlerFailure(ex); }
+        try { handler?.Invoke(arg1, arg2); } catch (Exception ex) { ReportHandlerFailure(ex); }
     }
 
     private static void ReportHandlerFailure(Exception ex) =>

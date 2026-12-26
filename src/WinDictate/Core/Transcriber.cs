@@ -188,7 +188,7 @@ public sealed class Transcriber : ISpeechToText
 
     private static SessionOptions CreateSessionOptions(int intraOpThreads)
     {
-        var opts = new SessionOptions
+        return new SessionOptions
         {
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
             ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
@@ -196,7 +196,6 @@ public sealed class Transcriber : ISpeechToText
             InterOpNumThreads = 1,
             LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR
         };
-        return opts;
     }
 
     public async Task<string> TranscribeAsync(Stream wav, AppSettings settings, CancellationToken ct = default)
@@ -257,7 +256,6 @@ public sealed class Transcriber : ISpeechToText
         var sb = new StringBuilder();
         foreach (ArraySegment<float> chunk in chunks)
         {
-            ct.ThrowIfCancellationRequested();
             string part = RecognizeChunk(chunk, ct);
             if (part.Length == 0) continue;
             if (sb.Length > 0) sb.Append(' ');

@@ -12,7 +12,7 @@
 | Network | None: the program contains no network code | Model download; optional AI cleanup service |
 | AI cleanup | Removed | Optional, off by default |
 | Transcript history | Removed | Optional, off by default |
-| Clipboard | Always put back after a paste; undelivered text removed after 2 minutes; excluded from clipboard history | Dictation kept on the clipboard by default |
+| Clipboard | Restores plain text when possible, requests exclusion from history and attempts recovery cleanup after 2 minutes | Dictation kept on the clipboard by default |
 | Start with Windows | Not offered | Optional |
 | First run | Pilot-use notice to acknowledge | — |
 | Data folder | `%LOCALAPPDATA%\WinDictate` | `%APPDATA%\WinDictate` |
@@ -45,7 +45,13 @@ The official build, [`.github/workflows/pilot-release.yml`](.github/workflows/pi
 
 ```bash
 dotnet test tests/WinDictate.Tests          # cross-platform unit tests, including the pilot guard tests
-dotnet test tests/WinDictate.UiSmoke        # Windows only: real windows, clipboard, keyboard
+```
+
+Run desktop tests only in a disposable Windows VM with clipboard sharing disabled. They replace the clipboard, move focus and send real keystrokes. Keep the VM idle during the run. Without explicit opt-in, the desktop cases skip. Packaged transcription tests also need the fixtures provisioned by the official build.
+
+```powershell
+$env:WINDICTATE_UI_SMOKE_DISPOSABLE = '1'
+dotnet test tests/WinDictate.UiSmoke
 ```
 
 ## Licence

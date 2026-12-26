@@ -1,6 +1,6 @@
 # Security controls
 
-WinDictate Restricted Pilot {{VERSION}}, commit `{{COMMIT_SHORT}}`. Each control lists how it is enforced and how it is verified. "Unit test" means the cross-platform tests that run in every build. "Windows test" means the smoke tests and checks that run on a fresh Windows virtual machine in the official build. "UAT" means the manual test plan.
+WinDictate Restricted Pilot {{VERSION}}, commit `{{COMMIT_SHORT}}`. Each control lists how it is enforced and how it is verified. "Unit test" means the cross-platform tests required for a release candidate. "Windows test" means the smoke tests and checks that run on a fresh Windows virtual machine in the official build. "UAT" means the manual test plan. Check the build log and CI report for this commit. A skipped check provides no evidence.
 
 ## 1. No network access
 
@@ -27,10 +27,10 @@ WinDictate Restricted Pilot {{VERSION}}, commit `{{COMMIT_SHORT}}`. Each control
 | No audio files | Audio only in memory; no file-writing code outside settings and log | Unit tests `NoAudioFiles`, `FilesAreWrittenOnlyForSettingsAndTheLog`; official build lists new files after a run |
 | Audio buffers overwritten | Buffers zeroed after recognition or discard | Unit tests `Audio_IsOverwritten_OnceItHasBeenTranscribed`, `…WhenADictationIsCancelled`, `MicrophoneUnplugged_…` |
 | No dictated text in logs | Only counts, durations, types and codes are logged | Unit test `NothingDictated_IsWrittenToDisk_NorToTheLog`; UAT L-1 |
-| Clipboard not left holding dictations | Restored after each paste; undelivered text removed after 2 minutes and at exit; excluded from history and cloud | Unit tests in `TextInserterTests` and `DictationControllerTests`; Windows tests `Clipboard_RoundTrips_WithoutTheUiThread` (markers present) and `TextWaitingOnTheClipboard_…`; UAT C-1 to C-5 |
-| Clipboard content of the user preserved | Text restored; non-text content never replaced (dictation typed instead) | Unit tests `PictureOnTheClipboard_…`, `FormattedTextOnTheClipboard_…`; Windows test `APictureOnTheClipboard_SurvivesADictation`; UAT C-2 |
-| Never the wrong text pasted | The user's clipboard is put back only after the application has read the dictation (delayed rendering); a paste nothing reads keeps the dictation on the clipboard with a notice | Unit tests `TheUsersClipboard_ComesBackOnlyAfterThePasteHasTakenTheText`, `APasteThatNothingReads_…`; Windows tests `PastingIntoAnotherProgram_…` (Notepad) and `PastingWhereThereIsNoTextField_…`; UAT C-6, C-8 |
-| A new copy is never overwritten | Anything copied while a dictation waits on the clipboard is left alone; WinDictate checks it still owns the clipboard, with the clipboard open, before every change | Unit tests `SomethingCopiedBeforeThePasteReadTheText_IsLeftAlone`, `SomethingCopiedJustAsADictationIsPasted_…`; Windows test `SomethingCopiedDuringAPaste_IsNeverOverwritten` |
+| Limit clipboard retention | Attempt restoration after paste and cleanup after two minutes or at normal exit. Request exclusion from history and cloud sync | Unit tests in `TextInserterTests` and `DictationControllerTests`; Windows tests `Clipboard_RoundTripsWithPrivacyMarkers_OnImmediateAndDelayedWrites` (marker names and values) and `TextWaitingOnTheClipboard_…`; UAT C-1 to C-5 |
+| Preserve existing content during normal delivery | Restore plain text and type over rich content. Failed delivery can still replace rich content during recovery | Unit tests `PictureOnTheClipboard_…`, `FormattedTextOnTheClipboard_…`; Windows test `APictureOnTheClipboard_SurvivesADictation`; UAT C-2 |
+| Reduce wrong pastes | Recheck focus and ownership before sending. A delayed read or busy clipboard can prevent confirmation. Check the destination before manual recovery | Unit tests `TheUsersClipboard_ComesBackOnlyAfterThePasteHasTakenTheText`, `APasteThatNothingReads_…`; Windows tests `PastingAcrossProcesses_ReachesTheOwnedEditorAndRestoresTheClipboard` (owned editor) and `PastingWhereThereIsNoTextField_…`; UAT C-6, C-8 |
+| Protect a newer copy | Conditional writes check the clipboard sequence or owner while open. A simultaneous copy can still race keystroke dispatch | Unit tests `SomethingCopiedBeforeThePasteReadTheText_IsLeftAlone`, `SomethingCopiedJustAsADictationIsPasted_…`; Windows test `SomethingCopiedDuringAPaste_IsNeverOverwritten` |
 
 ## 4. Text goes only where it was dictated
 

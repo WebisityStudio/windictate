@@ -26,6 +26,7 @@ public sealed class LoggerTests : IDisposable
     [Fact]
     public void Logger_RotatesDuringRuntimeWrites_WhenExceedingMaxBytes()
     {
+        Assert.Equal(Path.Combine(_dir, "windictate.log"), Logger.LogPath);
         // Seed windictate.log past the 1 MB threshold, then write a normal runtime line without calling Init().
         File.WriteAllText(Logger.LogPath, new string('x', (int)Logger.MaxBytes + 64));
 

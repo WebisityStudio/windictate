@@ -7,17 +7,18 @@
     pasting code writes into. They also start and stop the keyboard hook. Each
     step saves a picture of what was drawn.
 
-    Run by .github/workflows/ui-smoke.yml, or locally on Windows with
-    `dotnet test tests/WinDictate.UiSmoke`. They are kept apart from the
-    cross-platform unit tests because they need a Windows desktop session.
-    Running them locally briefly shows windows, types into a test window and
-    uses the clipboard (the previous clipboard text is put back).
+    Desktop tests are skipped unless WINDICTATE_UI_SMOKE_DISPOSABLE=1.
+    Use a disposable Windows VM with no other apps or shared clipboard.
+    These tests replace clipboard contents, send keys, and can open the mic.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
+    <!-- The smoke executable doubles as an owned, short-lived paste target. -->
+    <OutputType>Exe</OutputType>
+    <GenerateProgramFile>false</GenerateProgramFile>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>

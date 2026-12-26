@@ -34,7 +34,8 @@ internal sealed class ClipboardOffer : IPasteOffer
     private readonly TaskCompletionSource _readAfterPaste = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _replaced = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Queue<Action> _work = new();
-    private readonly Thread _thread;
+    private readonly long? _expected;
+    private readonly string? _previous;
     private IntPtr _window;
     private volatile bool _replacedBySomeoneElse; // another program put new content on the clipboard
     private volatile bool _closed;
@@ -43,19 +44,53 @@ internal sealed class ClipboardOffer : IPasteOffer
     private volatile bool _promised;         // the text is announced on the clipboard but not rendered yet
     private volatile bool _handedOver;       // the caller has the offer (false: it gave up waiting and typed instead)
 
-    private ClipboardOffer(string text)
+    private ClipboardOffer(string text, long? expected = null, string? previous = null)
     {
         _text = text;
-        _thread = new Thread(Run) { IsBackground = true, Name = "WinDictate paste offer" };
-        _thread.SetApartmentState(ApartmentState.STA);
+        _expected = expected;
+        _previous = previous;
     }
 
-    /// <summary>Puts <paramref name="text"/> on the clipboard as an offer for one paste.</summary>
-    /// <returns>The offer, or null if the clipboard could not be taken (then nothing changed).</returns>
-    public static async Task<IPasteOffer?> OpenAsync(string text)
+    public bool? IsCurrent => !_closed && !_replacedBySomeoneElse && Win32.GetClipboardOwner() == _window;
+    private long _written = -1;
+    public long? WrittenSequence
     {
-        var offer = new ClipboardOffer(text);
-        offer._thread.Start();
+        get { long value = Volatile.Read(ref _written); return value < 0 ? null : value; }
+        private set => Volatile.Write(ref _written, value ?? -1);
+    }
+
+    /// <summary>The sequence check and write share a single open clipboard interval.</summary>
+    public static Task<long?> ChangeAsync(long expected, string? text) =>
+        ClipboardAccess.RunAsync<long?>(() =>
+        {
+            var owner = new ClipboardOffer(text ?? "");
+            owner._window = Win32.CreateMessageWindow(owner);
+            if (owner._window == IntPtr.Zero) return null;
+            try
+            {
+                if (!owner.OpenClipboardWithRetry()) return null;
+                try
+                {
+                    if (NativeMethods.GetClipboardSequenceNumber() != expected) return null;
+                    if (!Win32.EmptyClipboard()) return null;
+                    if (text != null && (!PutPrivacyMarkers() || !PutText(text))) return null;
+                    return NativeMethods.GetClipboardSequenceNumber();
+                }
+                finally { Win32.CloseClipboard(); }
+            }
+            finally
+            {
+                Win32.DestroyWindow(owner._window);
+                Win32.Forget(owner._window);
+            }
+        }, null, "Conditional clipboard write", write: true);
+
+    public static async Task<IPasteOffer?> OpenAsync(string text, long? expected = null, string? previous = null)
+    {
+        var offer = new ClipboardOffer(text, expected, previous);
+        var thread = new Thread(offer.Run) { IsBackground = true, Name = "WinDictate paste offer" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
         var opened = await Task.WhenAny(offer._opened.Task, Task.Delay(OpenLimit)).ConfigureAwait(false);
         if (opened != offer._opened.Task || !await offer._opened.Task.ConfigureAwait(false))
         {
@@ -91,8 +126,14 @@ internal sealed class ClipboardOffer : IPasteOffer
             if (_replacedBySomeoneElse || Win32.GetClipboardOwner() != _window) return ReplaceResult.LeftAlone;
             if (!Win32.EmptyClipboard()) return ReplaceResult.Failed;
             _promised = false;
-            if (text != null && !PutText(text)) return ReplaceResult.Failed;
-            PutPrivacyMarkers();
+            if (text != null && (!PutPrivacyMarkers() || !PutText(text)))
+            {
+                // If a restore fails after emptying, only keep a transcript that can be marked private.
+                if (Win32.EmptyClipboard() && PutPrivacyMarkers() && PutText(_text))
+                    WrittenSequence = NativeMethods.GetClipboardSequenceNumber();
+                return ReplaceResult.Failed;
+            }
+            WrittenSequence = NativeMethods.GetClipboardSequenceNumber();
             return ReplaceResult.Replaced;
         }
         finally
@@ -108,11 +149,10 @@ internal sealed class ClipboardOffer : IPasteOffer
         try
         {
             if (_replacedBySomeoneElse || Win32.GetClipboardOwner() != _window) return false;
-            if (!_promised) return true; // already read, so already ordinary clipboard text
-            // Rendering it now turns the announcement into ordinary clipboard text,
-            // which stays after this offer's window is gone.
-            if (!PutText(_text)) return false;
+            if (_promised && !PutText(_text)) return false;
+            if (!Win32.IsClipboardFormatAvailable(Win32.CF_UNICODETEXT)) return false;
             _promised = false;
+            WrittenSequence = NativeMethods.GetClipboardSequenceNumber();
             return true;
         }
         finally
@@ -146,21 +186,20 @@ internal sealed class ClipboardOffer : IPasteOffer
             bool ok = false;
             try
             {
-                if (Win32.EmptyClipboard())
+                if (!_closed && (_expected == null || NativeMethods.GetClipboardSequenceNumber() == _expected)
+                    && Win32.EmptyClipboard())
                 {
-                    // Delayed rendering: no data yet. Windows asks this window for it when
-                    // someone reads it. (SetClipboardData returns NULL even when this works,
-                    // so check that the text is announced instead.)
-                    Win32.SetClipboardData(Win32.CF_UNICODETEXT, IntPtr.Zero);
-                    ok = Win32.IsClipboardFormatAvailable(Win32.CF_UNICODETEXT);
-                    if (ok)
+                    if (PutPrivacyMarkers())
                     {
-                        _promised = true;
-                        PutPrivacyMarkers();
+                        // Delayed rendering returns NULL even on success. Check the advertised format.
+                        Win32.SetClipboardData(Win32.CF_UNICODETEXT, IntPtr.Zero);
+                        ok = Win32.IsClipboardFormatAvailable(Win32.CF_UNICODETEXT);
                     }
-                    else
+                    _promised = ok;
+                    if (!ok || _closed)
                     {
-                        Logger.Warn($"Could not offer text on the clipboard (error {Marshal.GetLastWin32Error()}); it is now empty");
+                        WithdrawOffer();
+                        ok = false;
                     }
                 }
             }
@@ -210,7 +249,9 @@ internal sealed class ClipboardOffer : IPasteOffer
                 // Someone is reading the text (the clipboard is open for them: do not open it).
                 if ((uint)wParam.ToInt64() == Win32.CF_UNICODETEXT)
                 {
-                    if (PutText(_text)) _promised = false;
+                    if (!PutText(_text)) return IntPtr.Zero;
+                    WrittenSequence = NativeMethods.GetClipboardSequenceNumber();
+                    _promised = false;
                     if (_pasteSent) _readAfterPaste.TrySetResult();
                     else _readBeforePaste = true;
                 }
@@ -233,9 +274,7 @@ internal sealed class ClipboardOffer : IPasteOffer
                             }
                             else
                             {
-                                Win32.EmptyClipboard();
-                                _promised = false;
-                                Logger.Warn("Withdrew a clipboard offer that was ready too late");
+                                WithdrawOffer();
                             }
                         }
                     }
@@ -314,6 +353,14 @@ internal sealed class ClipboardOffer : IPasteOffer
         return done.Task;
     }
 
+    private void WithdrawOffer()
+    {
+        if (!Win32.EmptyClipboard()) return;
+        _promised = false;
+        if (_previous != null && (!PutPrivacyMarkers() || !PutText(_previous)))
+            Logger.Warn("Could not restore clipboard after withdrawing a paste offer");
+    }
+
     private bool OpenClipboardWithRetry()
     {
         for (int attempt = 0; attempt < 20; attempt++)
@@ -335,7 +382,7 @@ internal sealed class ClipboardOffer : IPasteOffer
     }
 
     /// <summary>Marks the content so Windows clipboard history and cloud clipboard leave it out.</summary>
-    private static void PutPrivacyMarkers()
+    private static bool PutPrivacyMarkers()
     {
         foreach (var (format, value) in new[]
                  {
@@ -345,10 +392,16 @@ internal sealed class ClipboardOffer : IPasteOffer
                  })
         {
             uint id = Win32.RegisterClipboardFormatW(format);
-            if (id == 0) continue;
+            if (id == 0) return false;
             IntPtr memory = Win32.CopyToGlobal(BitConverter.GetBytes(value));
-            if (memory != IntPtr.Zero && Win32.SetClipboardData(id, memory) == IntPtr.Zero) Win32.GlobalFree(memory);
+            if (memory == IntPtr.Zero) return false;
+            if (Win32.SetClipboardData(id, memory) == IntPtr.Zero)
+            {
+                Win32.GlobalFree(memory);
+                return false;
+            }
         }
+        return true;
     }
 
     // ----- Win32 -----

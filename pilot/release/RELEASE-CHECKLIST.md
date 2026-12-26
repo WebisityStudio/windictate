@@ -2,11 +2,13 @@
 
 WinDictate Restricted Pilot {{VERSION}}, commit `{{COMMIT}}`, built {{BUILD_DATE}}.
 {{DIRTY_WARNING}}
-The build brief's definition of done, item by item, with where the evidence is. Evidence types:
+**Unit tests and source guards for this build** — {{UNIT_TEST_STATUS}}. See `05-Release/BUILD-LOG.txt` and `05-Release/RELEASE-MANIFEST.json`.
 
-- **Build**: enforced while this package was built. The release tool stops on failure, so a package that exists has passed it.
-- **Windows run**: checked by the official build on a fresh Windows virtual machine after packaging (`.github/workflows/pilot-release.yml`); see that run's summary and `CI-VERIFICATION.md` artefact.
-- **UAT**: to be checked by the pilot testers on a real Windows 11 laptop (`03-Documentation/UAT-TEST-PLAN.md`).
+The table lists requirements and where to check each one. A test name alone provides no evidence that it ran.
+
+- **Build** covers checks during packaging. If tests were skipped, all rows that cite unit tests or source guards still need verification. Only a clean build with passing tests can be a release candidate.
+- **Windows run** requires a separate run of `.github/workflows/pilot-release.yml` after packaging. Match the version, commit and package hash to that run before relying on its summary and `CI-VERIFICATION.md` artefact.
+- **UAT** requires pilot testers to complete `03-Documentation/UAT-TEST-PLAN.md` on a Windows 11 laptop.
 
 | # | Requirement | Evidence | Type |
 |---|---|---|---|
@@ -30,7 +32,7 @@ The build brief's definition of done, item by item, with where the evidence is. 
 | 18 | Licences and notices complete | `04-Compliance/LICENCES/`, `THIRD-PARTY-NOTICES.txt` (also shipped beside the program) | Build |
 | 19 | Model source, licence and hash documented | `04-Compliance/MODEL-SOURCE-LICENCE-AND-HASH.md`, `OPERATIONAL-AI-FACTSHEET.md` | Build |
 | 20 | All required documents present | `START-HERE.md`, `03-Documentation/` (10 documents), `04-Compliance/`, `05-Release/` | Build |
-| 21 | SHA-256 file complete | `05-Release/SHA256SUMS.txt` covers every file; verified after writing | Build |
+| 21 | SHA-256 file complete | `05-Release/SHA256SUMS.txt` covers all files except itself. The release tool verifies it after writing | Build |
 | 22 | No confidential, internal or personal workplace information | `05-Release/SANITISATION-REPORT.md` (automated scan; private terms can be supplied at build time); manual review below | Build; manual |
 | 23 | Final ZIP frozen and separately hashed | `{{ZIP_NAME}}` and `{{ZIP_NAME}}.sha256`; the tool never overwrites an existing package | Build |
 

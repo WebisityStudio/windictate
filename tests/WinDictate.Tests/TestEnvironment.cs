@@ -11,7 +11,7 @@ namespace WinDictate.Tests;
 internal static class TestEnvironment
 {
     public static string DataDir { get; } =
-        Path.Combine(Path.GetTempPath(), "WinDictate.Tests", Environment.ProcessId.ToString());
+        Directory.CreateTempSubdirectory("WinDictate.Tests-").FullName;
 
 #pragma warning disable CA2255 // Module initializer in a test assembly is intentional: it must run before any test.
     [ModuleInitializer]

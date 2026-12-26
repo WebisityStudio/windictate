@@ -7,16 +7,15 @@ public class TranscriptTextTests
 {
     [Theory]
     // Dictated content in brackets must survive (the reported regression).
-    [InlineData("Transfer 5,000 pounds [GBP] to the client's ISA (not the current account).",
-                "Transfer 5,000 pounds [GBP] to the client's ISA (not the current account).")]
-    [InlineData("Rates [see appendix B] apply.", "Rates [see appendix B] apply.")]
-    [InlineData("Options (a), (b) and (c).", "Options (a), (b) and (c).")]
-    [InlineData("Call foo() now.", "Call foo() now.")]
-    [InlineData("This is *important* to note.", "This is *important* to note.")]
-    [InlineData("Multiply 2*3*4 please.", "Multiply 2*3*4 please.")]
-    [InlineData("Fees (music lessons included) apply.", "Fees (music lessons included) apply.")]
-    public void KeepsDictatedBrackets(string raw, string expected) =>
-        Assert.Equal(expected, TranscriptText.StripAnnotations(raw));
+    [InlineData("Transfer 5,000 pounds [GBP] to the client's ISA (not the current account).")]
+    [InlineData("Rates [see appendix B] apply.")]
+    [InlineData("Options (a), (b) and (c).")]
+    [InlineData("Call foo() now.")]
+    [InlineData("This is *important* to note.")]
+    [InlineData("Multiply 2*3*4 please.")]
+    [InlineData("Fees (music lessons included) apply.")]
+    public void KeepsDictatedBrackets(string raw) =>
+        Assert.Equal(raw, TranscriptText.StripAnnotations(raw));
 
     [Theory]
     // Non-speech annotations are removed, with no stray spaces left.

@@ -8,9 +8,8 @@ namespace WinDictate.Core;
 ///
 /// Restricted pilot: there is deliberately no setting for a speech model (one
 /// fixed model ships with the app, see <see cref="PilotModel"/>), for transcript
-/// history (never kept), for keeping dictations on the clipboard (the user's
-/// clipboard is always put back), for AI cleanup or for starting with Windows
-/// (none of these exist in this build). Settings files from other builds still
+/// history, clipboard retention, AI cleanup or starting with Windows.
+/// Settings files from other builds still
 /// load: properties this build does not know are ignored, and are dropped the
 /// next time settings are saved.
 /// </summary>
@@ -51,8 +50,9 @@ public sealed class AppSettings
     /// Settings and the event log. Local (not roaming) application data, so
     /// nothing is copied to a roaming-profile server.
     /// </summary>
-    public static string DataDir =>
-        DataDirOverride ??
+    public static string DataDir => DataDirOverride ?? DefaultDataDir;
+
+    internal static string DefaultDataDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinDictate");
 
     /// <summary>

@@ -188,7 +188,6 @@ public partial class GlassPillWindow : Window, IDictationIndicator
 
     // ----- Showing and hiding -----
 
-    /// <summary>Gets ready for a new state.</summary>
     /// <returns>true when the capsule was not on screen and has to make an entrance.</returns>
     private bool Prepare(IntPtr targetWindow = default)
     {

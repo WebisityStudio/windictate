@@ -18,6 +18,7 @@ public sealed class AudioRecorder : IAudioCapture
     private const int StopLimitMs = 1500;
 
     private readonly object _writeLock = new();
+    internal bool MeasureOnly { get; init; }
     private readonly PcmBuffer _pcm = new();
     private readonly List<AudioLevel> _levels = new();
     private WaveInDevice? _device;
@@ -81,7 +82,7 @@ public sealed class AudioRecorder : IAudioCapture
         lock (_writeLock)
         {
             if (_stopping) return;
-            _pcm.Append(buffer.AsSpan(0, count));
+            if (!MeasureOnly) _pcm.Append(buffer.AsSpan(0, count));
             double sumAbs = 0;
             int samples = 0;
             for (int i = 0; i + 1 < count; i += 2)
@@ -94,7 +95,7 @@ public sealed class AudioRecorder : IAudioCapture
             }
             if (samples > 0)
             {
-                _levels.Add(new AudioLevel(samples, (float)(sumAbs / samples)));
+                if (!MeasureOnly) _levels.Add(new AudioLevel(samples, (float)(sumAbs / samples)));
                 _sampleCount += samples;
                 // Starting can return well before audio flows (Bluetooth headsets
                 // switching profile), so the first buffer is the real start.

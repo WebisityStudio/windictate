@@ -104,7 +104,6 @@ public static class ParakeetDecoder
     public static int ChooseThreadCount(int configuredThreads, int logicalProcessors)
     {
         if (configuredThreads > 0) return configuredThreads;
-        int procs = Math.Max(1, logicalProcessors);
-        return Math.Clamp(procs / 2, 2, 6);
+        return Math.Clamp(logicalProcessors / 2, 2, 6);
     }
 }

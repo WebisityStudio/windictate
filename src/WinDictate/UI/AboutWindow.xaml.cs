@@ -71,7 +71,7 @@ public partial class AboutWindow : Window
 
     private void CopyDetails()
     {
-        try { System.Windows.Clipboard.SetText(Details()); }
+        try { System.Windows.Clipboard.SetDataObject(ClipboardAccess.PrivateText(Details()), true); }
         catch (Exception ex) { Logger.Warn($"Could not copy the About details: {ex.GetType().Name}"); }
     }
 

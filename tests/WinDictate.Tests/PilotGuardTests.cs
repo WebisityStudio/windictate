@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using WinDictate.Core;
@@ -26,12 +25,11 @@ public sealed class PilotGuardTests
             .Where(f => f.EndsWith(".cs") || f.EndsWith(".xaml") || f.EndsWith(".csproj") || f.EndsWith(".manifest") || f.EndsWith(".json"))
             .Select(f => (Path.GetRelativePath(Root, f), File.ReadAllText(f)));
 
-    private static void AssertAbsent(string what, Regex pattern, Func<string, bool>? allowedIn = null)
+    private static void AssertAbsent(string what, Regex pattern)
     {
         var hits = new List<string>();
         foreach (var (path, text) in SourceFiles())
         {
-            if (allowedIn?.Invoke(path) == true) continue;
             foreach (Match match in pattern.Matches(text))
             {
                 int line = text[..match.Index].Count(c => c == '\n') + 1;
@@ -81,27 +79,37 @@ public sealed class PilotGuardTests
     public void NoAudioFiles() =>
         AssertAbsent("Writing audio to a file", Words(".wav\"", ".pcm\"", "WaveFileWriter(\"", "CreateWaveFile", "WaveFileWriter.Create"));
 
-    /// <summary>Only settings, the log and opening (never writing) the model touch files.</summary>
+    /// <summary>Source guard for the file APIs used by the app. The settings and log tests check their actual paths.</summary>
     [Fact]
     public void FilesAreWrittenOnlyForSettingsAndTheLog()
     {
-        var writes = new Regex(@"File\.(Write|Append|Create|Copy|Move|Open)\w*\(|new FileStream\(|new StreamWriter\(", RegexOptions.CultureInvariant);
-        var allowed = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        var writes = new Regex(@"\bFile\s*\.\s*(Write|Append|Create|Copy|Move|Open|Delete|Replace)\w*\s*\(|new\s+(?:FileStream|StreamWriter)\s*\(");
+        var allowed = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
         {
-            [Path.Combine("src", "WinDictate", "Core", "AppSettings.cs")] = 2,  // settings.json, and a copy of a broken one
-            [Path.Combine("src", "WinDictate", "Core", "Logger.cs")] = 2,       // the log, and its one rotated copy
-            [Path.Combine("src", "WinDictate", "Core", "PilotModel.cs")] = 1,   // reads the model to check it (FileAccess.Read)
-            [Path.Combine("src", "WinDictate", "App.xaml.cs")] = 1,             // creates an empty log before opening it
+            [Path.Combine("src", "WinDictate", "Core", "AppSettings.cs")] =
+                ["File.WriteAllText(SettingsPath,", "File.Copy(SettingsPath, SettingsPath + \".bad\","],
+            [Path.Combine("src", "WinDictate", "Core", "Logger.cs")] =
+                ["File.AppendAllText(LogPath,", "File.Copy(LogPath, LogPath + \".old\",", "File.Delete(LogPath)"],
+            [Path.Combine("src", "WinDictate", "Core", "PilotModel.cs")] =
+                ["new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,"],
+            [Path.Combine("src", "WinDictate", "App.xaml.cs")] = ["File.WriteAllText(path, \"\")"],
         };
         var problems = new List<string>();
         foreach (var (path, text) in SourceFiles())
         {
-            int count = writes.Matches(text).Count;
-            int limit = allowed.TryGetValue(path, out int n) ? n : 0;
-            if (count > limit) problems.Add($"{path}: {count} file operations (allowed {limit})");
+            var remaining = allowed.GetValueOrDefault(path, []).ToList();
+            foreach (Match op in writes.Matches(text))
+            {
+                int index = remaining.FindIndex(prefix => text.AsSpan(op.Index).StartsWith(prefix, StringComparison.Ordinal));
+                if (index < 0) problems.Add($"{path}: unapproved operation or destination at {op.Index}: {op.Value}");
+                else remaining.RemoveAt(index);
+            }
         }
         Assert.True(problems.Count == 0, "Unexpected file writing:\n" + string.Join("\n", problems));
         Assert.Contains("FileAccess.Read", File.ReadAllText(Path.Combine(AppSource, "Core", "PilotModel.cs")));
+        string app = File.ReadAllText(Path.Combine(AppSource, "App.xaml.cs"));
+        var open = Assert.Single(Regex.Matches(app, @"\bOpenFile\s*\((?!string\b)([^)]*)\)"));
+        Assert.Equal("Logger.LogPath", open.Groups[1].Value);
     }
 
     [Fact]
@@ -114,7 +122,15 @@ public sealed class PilotGuardTests
         Assert.Equal(PilotModel.Sha256, model.GetProperty("sha256").GetString());
         Assert.Equal(PilotModel.Name, model.GetProperty("name").GetString());
 
-        string revision = model.GetProperty("source").GetProperty("revision").GetString()!;
+        var encoder = PilotModel.GetFileRecord(PilotModel.EncoderFileName);
+        Assert.Equal(PilotModel.FileName, encoder.FileName);
+        Assert.Equal(PilotModel.Sha256, encoder.Sha256);
+        var source = model.GetProperty("source");
+        string repository = source.GetProperty("repository").GetString()!;
+        string revision = source.GetProperty("revision").GetString()!;
+        Assert.Matches(@"\A[0-9a-f]{40}\z", revision);
+        Assert.Matches(@"\Ahttps://huggingface\.co/[\w.-]+/[\w.-]+\z", repository);
+        Assert.Equal($"{repository}/tree/{revision}", source.GetProperty("url").GetString());
         var files = model.GetProperty("files").EnumerateArray().ToArray();
         Assert.Equal(PilotModel.Files.Count, files.Length);
 
@@ -127,8 +143,7 @@ public sealed class PilotGuardTests
             Assert.Equal(expected.SizeBytes, actual.GetProperty("sizeBytes").GetInt64());
             Assert.Equal(expected.Sha256, actual.GetProperty("sha256").GetString());
             string url = actual.GetProperty("url").GetString()!;
-            Assert.Contains(revision, url); // pinned commit, never "main"
-            Assert.EndsWith("/" + expected.FileName, url);
+            Assert.Equal($"{repository}/resolve/{revision}/{expected.FileName}", url);
             totalSize += expected.SizeBytes;
         }
         Assert.Equal(PilotModel.SizeBytes, totalSize);
@@ -212,30 +227,44 @@ public sealed class PilotGuardTests
     public void GitHubWorkflows_PinActionsRunnersAndLockedRestore()
     {
         string workflowsDir = Path.Combine(Root, ".github", "workflows");
-        string[] files = Directory.GetFiles(workflowsDir, "*.yml");
+        string[] files = Directory.GetFiles(workflowsDir)
+            .Where(file => Path.GetExtension(file).ToLowerInvariant() is ".yml" or ".yaml").ToArray();
         Assert.NotEmpty(files);
 
-        var usesPattern = new Regex(@"^\s*-?\s*uses:\s*([^\s#]+)", RegexOptions.Multiline);
-        var shaPinned = new Regex(@"@[0-9a-f]{40}$");
-        var restoreLine = new Regex(@"dotnet\s+restore\b[^\r\n]*");
+        // The pilot uses literal runner and action selectors. A matrix or an expression needs separate review.
+        var selector = new Regex(@"(?:^|[,{])[ \t]*-?[ \t]*['""]?(runs-on|uses)['""]?[ \t]*:[ \t]*([^,}\r\n]*)", RegexOptions.Multiline);
+        var restoreLine = new Regex(@"\bdotnet\s+restore\b[^\r\n]*", RegexOptions.IgnoreCase);
 
         foreach (string file in files)
         {
-            string text = File.ReadAllText(file);
+            string text = Regex.Replace(File.ReadAllText(file), @"#[^\r\n]*", "");
             string rel = Path.GetRelativePath(Root, file);
-            Assert.DoesNotContain("windows-latest", text);
-
-            foreach (Match m in usesPattern.Matches(text))
+            var selectors = selector.Matches(text);
+            Assert.True(selectors.Any(m => m.Groups[1].Value == "runs-on"), $"{rel}: missing runner selection");
+            foreach (Match m in selectors)
             {
-                string action = m.Groups[1].Value;
-                Assert.True(shaPinned.IsMatch(action), $"{rel}: action '{action}' must be pinned to a 40-char commit SHA");
+                string value = m.Groups[2].Value.Trim().Trim('\'', '"');
+                if (m.Groups[1].Value == "runs-on")
+                    Assert.True(value == "windows-2025", $"{rel}: unexpected pilot runner '{value}'");
+                else
+                    Assert.True(Regex.IsMatch(value, @"@[0-9a-f]{40}$"), $"{rel}: action '{value}' must be pinned to a 40-char commit SHA");
             }
 
-            foreach (Match m in restoreLine.Matches(text))
-            {
-                Assert.Contains("--locked-mode", m.Value);
-            }
+            var restores = restoreLine.Matches(text);
+            if (Path.GetFileNameWithoutExtension(file) == "pilot-release")
+                Assert.Contains("./pilot/build-release.ps1", text);
+            else if (Regex.IsMatch(text, @"\bdotnet\s+(build|test|publish)\b", RegexOptions.IgnoreCase))
+                Assert.NotEmpty(restores);
+            foreach (Match m in restores)
+                Assert.Matches(@"\s--locked-mode(?:\s|$)", m.Value);
         }
+
+        // The release workflow delegates restore to PowerShell and the ReleaseKit build command.
+        string script = File.ReadAllText(Path.Combine(Root, "pilot", "build-release.ps1"));
+        Assert.Matches(@"(?m)^\s*& dotnet restore \$kitProject --locked-mode\s*$", script);
+        string build = File.ReadAllText(Path.Combine(Root, "pilot", "tools", "ReleaseKit", "BuildCommand.cs"));
+        Assert.Contains("Run(root, \"dotnet\", \"restore WinDictate.sln --locked-mode\"", build);
+        Assert.Contains("Run(root, \"dotnet\", \"restore tests/WinDictate.UiSmoke/WinDictate.UiSmoke.csproj --locked-mode\"", build);
     }
 
     [Fact]

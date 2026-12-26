@@ -2,9 +2,12 @@ using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using WinDictate.Core;
 using Color = System.Windows.Media.Color;
 
 namespace WinDictate.UiSmoke;
@@ -31,6 +34,7 @@ internal static class Ui
     /// </summary>
     public static void Run(Action body)
     {
+        if (!SmokeEnvironment.Disposable) throw new InvalidOperationException(SmokeEnvironment.DesktopRequired);
         ExceptionDispatchInfo? failure = null;
         var thread = new Thread(() =>
         {
@@ -162,28 +166,36 @@ internal static class Ui
         return CountDrawnPixels(drawn);
     }
 
-    /// <summary>
-    /// Tries to give a window the keyboard focus. Windows may refuse (a test
-    /// process is not always allowed to take the foreground), so callers must
-    /// check the result rather than assume it.
-    /// </summary>
-    public static bool TakeForeground(Window window)
+    // WPF controls in these fixtures share their window's HWND. Derive the target
+    // from that owned window, never from whichever application happens to be active.
+    public static InsertionTarget Focus(Window window, UIElement control, string check, bool partial = false)
     {
-        IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
-        for (int attempt = 0; attempt < 2; attempt++)
-        {
-            if (attempt == 1)
-            {
-                // A known nudge: Windows allows the switch after an Alt tap.
-                Win32.keybd_event(Win32.VK_MENU, 0, 0, UIntPtr.Zero);
-                Win32.keybd_event(Win32.VK_MENU, 0, Win32.KEYEVENTF_KEYUP, UIntPtr.Zero);
-            }
-            window.Activate();
-            Win32.SetForegroundWindow(hwnd);
-            Pump(250);
-            if (Win32.GetForegroundWindow() == hwnd) return true;
-        }
-        return false;
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        window.Activate();
+        Win32.SetForegroundWindow(hwnd);
+        Pump(250);
+        Keyboard.Focus(control);
+        Pump(200);
+        if (!control.IsKeyboardFocused) FocusFailure(check, partial);
+        return RequireFocus(hwnd, Environment.ProcessId, check, partial);
+    }
+
+    public static InsertionTarget RequireFocus(IntPtr hwnd, int processId, string check, bool partial = false)
+    {
+        var expected = new InsertionTarget(hwnd, hwnd);
+        if (hwnd == IntPtr.Zero || Win32.GetWindowThreadProcessId(hwnd, out uint pid) == 0
+            || pid != processId || NativeMethods.CurrentInsertionTarget() != expected)
+            FocusFailure(check, partial);
+        return expected;
+    }
+
+    private static void FocusFailure(string check, bool partial)
+    {
+        string detail = partial
+            ? "PARTLY CHECKED: insertion in place worked, but the second window could not take keyboard focus"
+            : "NOT CHECKED: could not confirm keyboard focus in the owned test window";
+        Note(check, detail);
+        throw new InvalidOperationException(detail);
     }
 
     /// <summary>Records something a person reading the results should know (for example a check that could not run).</summary>
@@ -250,29 +262,6 @@ internal static class Win32
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool SetForegroundWindow(IntPtr hWnd);
 
-    public const byte VK_MENU = 0x12;   // Alt
-    public const byte VK_F24 = 0x87;    // a key nothing listens for
-    public const uint KEYEVENTF_KEYUP = 0x0002;
-
-    /// <summary>Synthesises a key event (Windows marks it as injected).</summary>
-    [DllImport("user32.dll")]
-    public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern IntPtr FindWindowW(string? className, string? windowName);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string? className, string? windowName);
-
-    public const uint WM_GETTEXT = 0x000D;
-    public const uint WM_GETTEXTLENGTH = 0x000E;
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, System.Text.StringBuilder lParam);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
     [DllImport("user32.dll")]
     public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
@@ -288,15 +277,6 @@ internal static class Win32
         if (window == IntPtr.Zero) return "";
         var name = new System.Text.StringBuilder(256);
         return GetClassNameW(window, name, name.Capacity) > 0 ? name.ToString() : "";
-    }
-
-    /// <summary>The text of another program's edit control.</summary>
-    public static string TextOf(IntPtr control)
-    {
-        int length = (int)SendMessageW(control, WM_GETTEXTLENGTH, IntPtr.Zero, IntPtr.Zero);
-        var buffer = new System.Text.StringBuilder(length + 1);
-        SendMessageW(control, WM_GETTEXT, (IntPtr)(length + 1), buffer);
-        return buffer.ToString();
     }
 
     [DllImport("user32.dll")]

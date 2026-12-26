@@ -113,7 +113,6 @@ public sealed class GeneratePilotModelTask : Task
 
         public object Parse()
         {
-            SkipWs();
             object v = ParseValue();
             SkipWs();
             return v;

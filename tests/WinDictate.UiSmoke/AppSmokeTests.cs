@@ -1,14 +1,13 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Threading;
 using WinDictate.Core;
 using WinDictate.UI;
 using WinDictate.UI.Indicators;
 using Xunit;
-using Xunit.Abstractions;
 using Color = System.Windows.Media.Color;
 using TextBox = System.Windows.Controls.TextBox;
 
@@ -22,11 +21,17 @@ namespace WinDictate.UiSmoke;
 public class AppSmokeTests
 {
     private static readonly Color White = Color.FromRgb(0xFF, 0xFF, 0xFF);
-    private readonly ITestOutputHelper _output;
 
-    public AppSmokeTests(ITestOutputHelper output) => _output = output;
+    [Fact]
+    public void SmokeTests_UseIsolatedDataAndRequireDesktopOptInInCi()
+    {
+        Assert.StartsWith("WinDictate.UiSmoke-", Path.GetFileName(AppSettings.DataDir));
+        Assert.Equal(Path.Combine(AppSettings.DataDir, "windictate.log"), Logger.LogPath);
+        if (Environment.GetEnvironmentVariable("GITHUB_WORKFLOW") is "ui-smoke" or "pilot-release")
+            Assert.True(SmokeEnvironment.Disposable, SmokeEnvironment.DesktopRequired);
+    }
 
-    [Theory]
+    [DesktopTheory]
     [InlineData(IndicatorStyle.Pill)]
     [InlineData(IndicatorStyle.Glow)]
     public void Presenter_TurnsTheControllersMessages_IntoIndicatorStates(IndicatorStyle style) => Ui.Run(() =>
@@ -48,7 +53,7 @@ public class AppSmokeTests
             Assert.True(Shown(presenter).Main, "transcribing: the indicator should stay on screen");
             Assert.False(style == IndicatorStyle.Glow && Shown(presenter).Words, "transcribing: still no words");
 
-            presenter.Flash("Inserted 3 words · in clipboard", true, 700);
+            presenter.Flash("Inserted 1 word", true, 700);
             Ui.Pump(1800);
             Assert.False(Shown(presenter).Main || Shown(presenter).Words, "inserted: should confirm and then hide itself");
 
@@ -70,7 +75,15 @@ public class AppSmokeTests
 
             // Switching style in Settings swaps the indicator and it still works.
             IndicatorStyle other = style == IndicatorStyle.Pill ? IndicatorStyle.Glow : IndicatorStyle.Pill;
+            var previous = presenter.Indicator;
+            Window[] retired = previous is EdgeGlowIndicator oldGlow
+                ? [oldGlow.Glow, oldGlow.Words] : [Assert.IsType<GlassPillWindow>(previous)];
+            int closed = 0;
+            foreach (var window in retired) window.Closed += (_, _) => closed++;
             presenter.UseStyle(other);
+            if (other == IndicatorStyle.Glow) Assert.IsType<EdgeGlowIndicator>(presenter.Indicator);
+            else Assert.IsType<GlassPillWindow>(presenter.Indicator);
+            Assert.Equal(retired.Length, closed);
             presenter.ShowListening(IntPtr.Zero);
             Ui.Pump(300);
             Assert.True(Shown(presenter).Main, "after switching style: the new indicator should be on screen");
@@ -90,7 +103,7 @@ public class AppSmokeTests
     /// the saved choices, shows the pilot's fixed privacy behaviour without any
     /// control to change it, fits a small laptop screen, and opens Advanced.
     /// </summary>
-    [Theory]
+    [DesktopTheory]
     [InlineData("light")]
     [InlineData("dark")]
     public void SettingsWindow_ShowsTheSavedChoices_AndThePilotsFixedPrivacy(string theme) => Ui.Run(() =>
@@ -119,7 +132,9 @@ public class AppSmokeTests
             string everything = string.Join(" | ", LogicalText(window));
             foreach (string absent in new[] { "AI cleanup", "API key", "Start with Windows", "Speech quality", "Save a history", "Keep the text on the clipboard" })
                 Assert.DoesNotContain(absent, everything);
-            foreach (string shown in new[] { "PRIVACY (FIXED IN THIS PILOT)", "Not used", "Restored", "Parakeet" })
+            foreach (string shown in new[] { "PRIVACY (FIXED IN THIS PILOT)", "Not used", "On recovery", "Parakeet",
+                "Paste tries to restore plain text. Recovery may overwrite rich content. Cleanup starts after two minutes.",
+                "400 ms, whichever is longer" })
                 Assert.Contains(shown, everything);
 
             // A 14-inch laptop at 150% scaling leaves about 650 units of height: the everyday page must fit without scrolling.
@@ -163,7 +178,7 @@ public class AppSmokeTests
     });
 
     /// <summary>The first-run notice, word for word, and About with the build details, light and dark.</summary>
-    [Theory]
+    [DesktopTheory]
     [InlineData("light")]
     [InlineData("dark")]
     public void PilotNotice_AndAbout_ShowWhatTheBriefRequires(string theme) => Ui.Run(() =>
@@ -255,7 +270,7 @@ public class AppSmokeTests
     /// accepts the format WinDictate records in, and a device that is not there is a plain error.
     /// Nothing is opened or recorded, so this also runs where there is no microphone.
     /// </summary>
-    [Fact]
+    [DesktopFact]
     public void MicrophoneCapture_UsesWindowsOwnApi()
     {
         IReadOnlyList<string> names = WaveInDevice.Names();
@@ -279,43 +294,37 @@ public class AppSmokeTests
         Ui.Note("system-check", "checked: AVX/AVX2/FMA present; Visual C++ runtime libraries found: " + string.Join(", ", SystemCheck.RequiredRuntimeLibraries));
     }
 
+    private static Window TestWindow(string title, UIElement content) => new()
+    {
+        Title = title,
+        Content = content,
+        SizeToContent = SizeToContent.WidthAndHeight,
+        Topmost = true,
+        WindowStartupLocation = WindowStartupLocation.CenterScreen
+    };
+
     /// <summary>
     /// With a picture on the real Windows clipboard, a dictation in paste mode is
     /// typed instead and the picture is still there afterwards.
     /// </summary>
-    [Fact]
+    [DesktopFact]
     public void APictureOnTheClipboard_SurvivesADictation() => Ui.Run(() =>
     {
         const string dictated = "Typed so the picture survives. ";
         var box = new TextBox { Width = 420, Height = 80, FontSize = 16, Margin = new Thickness(12) };
-        var window = new Window
-        {
-            Title = "WinDictate smoke: picture on the clipboard",
-            Content = box,
-            SizeToContent = SizeToContent.WidthAndHeight,
-            Topmost = true,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen
-        };
+        var window = TestWindow("WinDictate smoke: picture on the clipboard", box);
         var target = new WindowsTextTarget();
         try
         {
             window.Show();
-            if (!Ui.TakeForeground(window))
-            {
-                Ui.Note("picture-survives", "NOT CHECKED: the test window could not take the keyboard focus on this machine");
-                return;
-            }
-            box.Focus();
-            Keyboard.Focus(box);
-            Ui.Pump(200);
+            InsertionTarget here = Ui.Focus(window, box, "picture-survives");
 
             var picture = new System.Windows.Media.Imaging.WriteableBitmap(8, 8, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
             System.Windows.Clipboard.SetImage(picture);
             Assert.True(System.Windows.Clipboard.ContainsImage(), "the test picture should be on the clipboard");
 
             var inserter = new TextInserter(target);
-            InsertResult result = inserter.InsertAsync(dictated, new InsertOptions(TypeMode: false, ClipboardRestoreDelayMs: 300), target.CurrentTarget())
-                .GetAwaiter().GetResult();
+            InsertResult result = Ui.Wait(inserter.InsertAsync(dictated, new InsertOptions(TypeMode: false, ClipboardRestoreDelayMs: 300), here));
             Ui.Pump(700);
             Assert.Equal(InsertOutcome.Inserted, result.Outcome);
             Assert.True(result.TypedToSpareClipboard, "typed rather than pasted, to leave the picture alone");
@@ -326,12 +335,11 @@ public class AppSmokeTests
         finally
         {
             window.Close();
-            try { System.Windows.Clipboard.Clear(); } catch { }
         }
     });
 
     /// <summary>The pill names the application the text will go into (never the window title).</summary>
-    [Fact]
+    [DesktopFact]
     public void ThePill_NamesTheTargetApplication() => Ui.Run(() =>
     {
         IndicatorTheme.Forced = IndicatorPalette.Light;
@@ -360,79 +368,83 @@ public class AppSmokeTests
         }
     });
 
-    [Fact]
-    public void Clipboard_RoundTrips_WithoutTheUiThread() => Ui.Run(() =>
+    [DesktopFact]
+    public async Task SlowClipboardWrite_ReturnsItsActualSequence()
+    {
+        const long sequence = 17;
+        var result = await ClipboardAccess.RunAsync(() =>
+        {
+            Thread.Sleep(2250); // exceed the read timeout without touching the system clipboard
+            return sequence;
+        }, -1L, "Simulated write", write: true);
+        Assert.Equal(sequence, result);
+    }
+
+    [DesktopFact]
+    public void Clipboard_RoundTripsWithPrivacyMarkers_OnImmediateAndDelayedWrites() => Ui.Run(() =>
     {
         var target = new WindowsTextTarget();
-        ClipboardSnapshot saved = target.ReadClipboardAsync().GetAwaiter().GetResult();
-        (bool hadText, string? previous) = (saved.Readable && saved.Text != null, saved.Text);
-        try
-        {
-            long before = target.ClipboardSequence;
-            string text = "WinDictate smoke " + Guid.NewGuid().ToString("N")[..8];
-            Assert.True(target.SetClipboardTextAsync(text).GetAwaiter().GetResult(), "writing to the clipboard");
-            Assert.NotEqual(before, target.ClipboardSequence);
+        long before = target.ClipboardSequence;
+        string text = "WinDictate smoke " + Guid.NewGuid().ToString("N")[..8];
+        Assert.True(target.SetClipboardTextAsync(text).GetAwaiter().GetResult(), "writing to the clipboard");
+        Assert.NotEqual(before, target.ClipboardSequence);
 
-            ClipboardSnapshot read = target.ReadClipboardAsync().GetAwaiter().GetResult();
-            Assert.True(read.Readable, "reading the clipboard");
-            Assert.Equal(text, read.Text);
-            Assert.True(read.OnlyText, "WinDictate's own text (with its privacy markers) counts as plain text");
+        ClipboardSnapshot read = target.ReadClipboardAsync().GetAwaiter().GetResult();
+        Assert.True(read.Readable, "reading the clipboard");
+        Assert.Equal(text, read.Text);
+        Assert.True(read.OnlyText, "WinDictate's own text (with its privacy markers) counts as plain text");
+        AssertPrivacyMarkers();
 
-            // Marked so that Windows clipboard history and cloud clipboard leave it out.
-            string[] formats = ClipboardAccess.TryGetFormatsAsync().GetAwaiter().GetResult();
-            Assert.Contains(ClipboardAccess.ExcludeFromMonitoring, formats);
-            Assert.Contains(ClipboardAccess.CanIncludeInHistory, formats);
-            Assert.Contains(ClipboardAccess.CanUploadToCloud, formats);
-            Ui.Note("clipboard-privacy", "checked: dictated text on the clipboard carries " + string.Join(", ", formats));
+        Assert.True(target.ClearClipboardAsync().GetAwaiter().GetResult(), "clearing the clipboard");
+        read = target.ReadClipboardAsync().GetAwaiter().GetResult();
+        Assert.True(read.Readable);
+        Assert.Null(read.Text);
 
-            Assert.True(target.ClearClipboardAsync().GetAwaiter().GetResult(), "clearing the clipboard");
-            read = target.ReadClipboardAsync().GetAwaiter().GetResult();
-            Assert.True(read.Readable);
-            Assert.Null(read.Text);
-        }
-        finally
-        {
-            if (hadText && previous != null) target.SetClipboardTextAsync(previous).GetAwaiter().GetResult();
-        }
+        using var delayed = target.OfferForPasteAsync(text).GetAwaiter().GetResult();
+        Assert.NotNull(delayed);
+        AssertPrivacyMarkers();
+        Assert.Equal(ReplaceResult.Replaced, delayed.ReplaceWithAsync(null).GetAwaiter().GetResult());
+        Ui.Note("clipboard-privacy", "checked: immediate and delayed writes carried all three privacy markers with their expected values");
     });
 
-    [Fact]
+    private static void AssertPrivacyMarkers()
+    {
+        string[] formats = ClipboardAccess.TryGetFormatsAsync().GetAwaiter().GetResult();
+        foreach (var (name, value) in new[]
+        {
+            ("ExcludeClipboardContentFromMonitorProcessing", 1),
+            ("CanIncludeInClipboardHistory", 0),
+            ("CanUploadToCloudClipboard", 0)
+        })
+        {
+            Assert.Contains(name, formats);
+            using var data = Assert.IsAssignableFrom<Stream>(System.Windows.Clipboard.GetData(name));
+            using var reader = new BinaryReader(data);
+            Assert.Equal(value, reader.ReadInt32());
+        }
+    }
+
+    [DesktopFact]
     public void TypingAndPasting_ReachTheFocusedTextBox() => Ui.Run(() =>
     {
         const string typed = "Typed by WinDictate: £5,000 (not the current account). ";
         const string pasted = "Pasted by WinDictate.";
 
         var box = new TextBox { Width = 560, Height = 110, FontSize = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12) };
-        var window = new Window
-        {
-            Title = "WinDictate smoke target",
-            Content = box,
-            SizeToContent = SizeToContent.WidthAndHeight,
-            Topmost = true,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen
-        };
+        var window = TestWindow("WinDictate smoke target", box);
         var target = new WindowsTextTarget();
-        ClipboardSnapshot saved = target.ReadClipboardAsync().GetAwaiter().GetResult();
-        (bool hadText, string? previous) = (saved.Readable && saved.Text != null, saved.Text);
         try
         {
             window.Show();
-            if (!Ui.TakeForeground(window))
-            {
-                // Not a failure of the app: this desktop session will not hand a test window the keyboard.
-                _output.WriteLine("NOT CHECKED: could not give the test window the keyboard focus, so typing and pasting were not exercised.");
-                Ui.Note("typing-and-pasting", "NOT CHECKED: the test window could not take the keyboard focus on this machine");
-                return;
-            }
-            box.Focus();
-            Keyboard.Focus(box);
-            Ui.Pump(200);
+            InsertionTarget here = Ui.Focus(window, box, "typing-and-pasting");
 
-            Assert.Equal(SendResult.Sent, target.TypeText(typed, target.CurrentTarget()));
+            Assert.Equal(SendResult.Sent, target.TypeText(typed, here));
             Ui.Pump(700);
             Assert.Equal(typed, box.Text);
 
             Assert.True(target.SetClipboardTextAsync(pasted).GetAwaiter().GetResult(), "writing to the clipboard");
+            Assert.True(box.IsKeyboardFocused);
+            Ui.RequireFocus(here.Window, Environment.ProcessId, "typing-and-pasting");
             Assert.Equal(SendResult.Sent, target.SendPaste());
             Ui.Pump(700);
             Assert.Equal(typed + pasted, box.Text);
@@ -443,7 +455,6 @@ public class AppSmokeTests
         finally
         {
             window.Close();
-            if (hadText && previous != null) target.SetClipboardTextAsync(previous).GetAwaiter().GetResult();
         }
     });
 
@@ -452,7 +463,7 @@ public class AppSmokeTests
     /// where the dictation was started. Uses the app's real focus capture
     /// (GetGUIThreadInfo) and its real inserter against two real windows.
     /// </summary>
-    [Fact]
+    [DesktopFact]
     public void ADictationStartedInOneWindow_IsNotInsertedIntoAnother() => Ui.Run(() =>
     {
         const string stays = "Stays where it was dictated. ";
@@ -479,25 +490,12 @@ public class AppSmokeTests
         var target = new WindowsTextTarget();
         var inserter = new TextInserter(target);
         var options = new InsertOptions(TypeMode: false, ClipboardRestoreDelayMs: 300);
-        ClipboardSnapshot saved = target.ReadClipboardAsync().GetAwaiter().GetResult();
-        (bool hadText, string? previous) = (saved.Readable && saved.Text != null, saved.Text);
         try
         {
             first.Window.Show();
             second.Window.Show();
-            if (!Ui.TakeForeground(first.Window))
-            {
-                _output.WriteLine("NOT CHECKED: could not give the test window the keyboard focus, so the focus rule was not exercised.");
-                Ui.Note("insert-only-where-started", "NOT CHECKED: the test window could not take the keyboard focus on this machine");
-                return;
-            }
-            first.Box.Focus();
-            Keyboard.Focus(first.Box);
-            Ui.Pump(200);
-
-            // The hotkey goes down here: this is where the dictation belongs.
-            InsertionTarget started = target.CurrentTarget();
-            Assert.Equal(new System.Windows.Interop.WindowInteropHelper(first.Window).Handle, started.Window);
+            InsertionTarget started = Ui.Focus(first.Window, first.Box, "insert-only-where-started");
+            Assert.True(target.SetClipboardTextAsync("previous test copy").GetAwaiter().GetResult());
 
             // Focus has not moved: the text is inserted.
             InsertResult inPlace = Ui.Wait(inserter.InsertAsync(stays, options, started));
@@ -506,14 +504,7 @@ public class AppSmokeTests
             Assert.Equal(stays, first.Box.Text);
 
             // The user clicks into another window before the next text is ready.
-            if (!Ui.TakeForeground(second.Window))
-            {
-                Ui.Note("insert-only-where-started", "PARTLY CHECKED: insertion in place worked; the second window could not take the keyboard focus");
-                return;
-            }
-            second.Box.Focus();
-            Keyboard.Focus(second.Box);
-            Ui.Pump(200);
+            Ui.Focus(second.Window, second.Box, "insert-only-where-started", partial: true);
 
             InsertResult moved = Ui.Wait(inserter.InsertAsync(strays, options, started));
             Ui.Pump(700);
@@ -533,7 +524,6 @@ public class AppSmokeTests
         {
             first.Window.Close();
             second.Window.Close();
-            if (hadText && previous != null) target.SetClipboardTextAsync(previous).GetAwaiter().GetResult();
         }
     });
 
@@ -543,7 +533,7 @@ public class AppSmokeTests
     /// is typed and leaves that text alone; and that pasting returns to normal once
     /// the user copies something else, or has had their time.
     /// </summary>
-    [Fact]
+    [DesktopFact]
     public void TextWaitingOnTheClipboard_IsLeftAlone_UntilTheUserCopiesOrTimePasses() => Ui.Run(() =>
     {
         const string waiting = "Waiting on the clipboard. ";
@@ -552,18 +542,9 @@ public class AppSmokeTests
         const string pastedAfterTime = "Pasted again after the time was up. ";
 
         var box = new TextBox { Width = 560, Height = 130, FontSize = 16, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12) };
-        var window = new Window
-        {
-            Title = "WinDictate smoke: clipboard protection",
-            Content = box,
-            SizeToContent = SizeToContent.WidthAndHeight,
-            Topmost = true,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen
-        };
+        var window = TestWindow("WinDictate smoke: clipboard protection", box);
         var target = new WindowsTextTarget();
         var options = new InsertOptions(TypeMode: false, ClipboardRestoreDelayMs: 300);
-        ClipboardSnapshot saved = target.ReadClipboardAsync().GetAwaiter().GetResult();
-        (bool hadText, string? previous) = (saved.Readable && saved.Text != null, saved.Text);
 
         string? OnClipboard()
         {
@@ -575,16 +556,8 @@ public class AppSmokeTests
         try
         {
             window.Show();
-            if (!Ui.TakeForeground(window))
-            {
-                _output.WriteLine("NOT CHECKED: could not give the test window the keyboard focus, so the clipboard protection was not exercised.");
-                Ui.Note("clipboard-protection", "NOT CHECKED: the test window could not take the keyboard focus on this machine");
-                return;
-            }
-            box.Focus();
-            Keyboard.Focus(box);
-            Ui.Pump(200);
-            InsertionTarget here = target.CurrentTarget();
+            InsertionTarget here = Ui.Focus(window, box, "clipboard-protection");
+            Assert.True(target.SetClipboardTextAsync("previous test copy").GetAwaiter().GetResult());
 
             // 1. While the text waits, the next dictation is typed and the clipboard is untouched.
             var inserter = new TextInserter(target);
@@ -598,6 +571,7 @@ public class AppSmokeTests
             Assert.True(next.EarlierTextKept);
             Assert.Equal(typedNext, box.Text);
             Assert.Equal(waiting, OnClipboard());
+            AssertPrivacyMarkers();
 
             // 2. The user copies something else: pasting is back to normal.
             Assert.True(target.SetClipboardTextAsync("copied by the user").GetAwaiter().GetResult(), "writing to the clipboard");
@@ -636,71 +610,37 @@ public class AppSmokeTests
         finally
         {
             window.Close();
-            if (hadText && previous != null) target.SetClipboardTextAsync(previous).GetAwaiter().GetResult();
         }
     });
 
-    /// <summary>
-    /// A real paste into another program (Notepad): the dictation goes in, and the
-    /// user's clipboard is put back only after Notepad has taken the text.
-    /// </summary>
-    [Fact]
-    public void PastingIntoAnotherProgram_PutsTheClipboardBackOnlyAfterItHasTakenTheText() => Ui.Run(() =>
+    [DesktopFact]
+    public void PastingAcrossProcesses_ReachesTheOwnedEditorAndRestoresTheClipboard() => Ui.Run(() =>
     {
-        const string dictated = "Pasted into Notepad by WinDictate. ";
         var target = new WindowsTextTarget();
-        ClipboardSnapshot saved = target.ReadClipboardAsync().GetAwaiter().GetResult();
-        Process? started = null;
-        IntPtr main = IntPtr.Zero;
+        using var child = PasteReceiver.Start();
         try
         {
-            started = Process.Start(new ProcessStartInfo("notepad.exe") { UseShellExecute = true });
+            InsertionTarget editor = PasteReceiver.Focus(child);
+            Assert.True(target.SetClipboardTextAsync("previous test copy").GetAwaiter().GetResult());
+            Ui.RequireFocus(editor.Window, child.Id, "paste-into-another-program");
             var clock = Stopwatch.StartNew();
-            while (clock.ElapsedMilliseconds < 15000 && (main = Win32.FindWindowW("Notepad", null)) == IntPtr.Zero) Ui.Pump(250);
-            IntPtr edit = main == IntPtr.Zero ? IntPtr.Zero : Win32.FindWindowExW(main, IntPtr.Zero, "Edit", null);
-            if (edit == IntPtr.Zero)
-            {
-                Ui.Note("paste-into-another-program", "NOT CHECKED: classic Notepad with an Edit control is not available on this machine");
-                return;
-            }
-            for (int attempt = 0; attempt < 3 && Win32.GetForegroundWindow() != main; attempt++)
-            {
-                Win32.keybd_event(Win32.VK_MENU, 0, 0, UIntPtr.Zero);
-                Win32.keybd_event(Win32.VK_MENU, 0, Win32.KEYEVENTF_KEYUP, UIntPtr.Zero);
-                Win32.SetForegroundWindow(main);
-                Ui.Pump(400);
-            }
-            if (Win32.GetForegroundWindow() != main)
-            {
-                Ui.Note("paste-into-another-program", "NOT CHECKED: Notepad could not take the keyboard focus on this machine");
-                return;
-            }
-
-            Assert.True(target.SetClipboardTextAsync("the user's own text").GetAwaiter().GetResult(), "writing to the clipboard");
             var inserter = new TextInserter(target);
-            var clockPaste = Stopwatch.StartNew();
-            InsertResult result = Ui.Wait(inserter.InsertAsync(dictated, new InsertOptions(TypeMode: false, ClipboardRestoreDelayMs: 300), target.CurrentTarget()));
-            clockPaste.Stop();
-            Ui.Pump(300);
-
+            InsertResult result = Ui.Wait(inserter.InsertAsync(PasteReceiver.Text,
+                new InsertOptions(TypeMode: false, ClipboardRestoreDelayMs: 300), editor));
             Assert.Equal(InsertOutcome.Inserted, result.Outcome);
             Assert.False(result.Typed, "pasted, not typed");
             Assert.False(result.OnClipboard, "the clipboard was put back");
-            Assert.Contains(dictated.Trim(), Win32.TextOf(edit));
-            ClipboardSnapshot after = target.ReadClipboardAsync().GetAwaiter().GetResult();
-            Assert.Equal("the user's own text", after.Text);
+            Assert.Equal("previous test copy", target.ReadClipboardAsync().GetAwaiter().GetResult().Text);
+            AssertPrivacyMarkers();
+            child.StandardInput.Close();
+            Assert.True(child.WaitForExit(5000), "the test editor did not exit");
+            Assert.Equal(0, child.ExitCode); // The child compared the complete contents of its own editor.
             Ui.Note("paste-into-another-program",
-                $"checked: the dictation was pasted into Notepad (another process) and the user's clipboard was put back after Notepad had read it ({clockPaste.ElapsedMilliseconds} ms in all)");
+                $"checked: the owned editor in another process received the exact text and the previous clipboard text returned ({clock.ElapsedMilliseconds} ms)");
         }
         finally
         {
-            if (main != IntPtr.Zero)
-            {
-                Win32.GetWindowThreadProcessId(main, out uint pid);
-                try { Process.GetProcessById((int)pid).Kill(); } catch { }
-            }
-            try { started?.Kill(); } catch { }
-            if (saved.Text != null) target.SetClipboardTextAsync(saved.Text).GetAwaiter().GetResult();
+            if (!child.HasExited) child.StandardInput.Close();
         }
     });
 
@@ -708,35 +648,21 @@ public class AppSmokeTests
     /// Ctrl+V with no text field under the cursor: nothing reads the clipboard, so
     /// the dictation stays there for the user (and the caller says to check).
     /// </summary>
-    [Fact]
+    [DesktopFact]
     public void PastingWhereThereIsNoTextField_KeepsTheDictationOnTheClipboard() => Ui.Run(() =>
     {
         const string dictated = "Nowhere to paste this. ";
         var button = new System.Windows.Controls.Button { Content = "No text field here", Width = 320, Height = 60, Margin = new Thickness(12) };
-        var window = new Window
-        {
-            Title = "WinDictate smoke: no text field",
-            Content = button,
-            SizeToContent = SizeToContent.WidthAndHeight,
-            Topmost = true,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen
-        };
+        var window = TestWindow("WinDictate smoke: no text field", button);
         var target = new WindowsTextTarget();
-        ClipboardSnapshot saved = target.ReadClipboardAsync().GetAwaiter().GetResult();
         try
         {
             window.Show();
-            if (!Ui.TakeForeground(window))
-            {
-                Ui.Note("paste-to-nowhere", "NOT CHECKED: the test window could not take the keyboard focus on this machine");
-                return;
-            }
-            button.Focus();
-            Ui.Pump(200);
+            InsertionTarget here = Ui.Focus(window, button, "paste-to-nowhere");
             Assert.True(target.SetClipboardTextAsync("the user's own text").GetAwaiter().GetResult(), "writing to the clipboard");
 
             var inserter = new TextInserter(target);
-            InsertResult result = Ui.Wait(inserter.InsertAsync(dictated, new InsertOptions(TypeMode: false, ClipboardRestoreDelayMs: 300), target.CurrentTarget()));
+            InsertResult result = Ui.Wait(inserter.InsertAsync(dictated, new InsertOptions(TypeMode: false, ClipboardRestoreDelayMs: 300), here));
             Assert.Equal(InsertOutcome.CopiedOnly, result.Outcome);
             Assert.Equal(RecoveryReason.MaybePasted, result.Reason);
             Assert.Equal(dictated, target.ReadClipboardAsync().GetAwaiter().GetResult().Text);
@@ -745,7 +671,6 @@ public class AppSmokeTests
         finally
         {
             window.Close();
-            if (saved.Text != null) target.SetClipboardTextAsync(saved.Text).GetAwaiter().GetResult();
         }
     });
 
@@ -753,35 +678,21 @@ public class AppSmokeTests
     /// Another program copies something while a dictation waits on the clipboard for a
     /// paste that nothing reads: the new content is left alone, never overwritten.
     /// </summary>
-    [Fact]
+    [DesktopFact]
     public void SomethingCopiedDuringAPaste_IsNeverOverwritten() => Ui.Run(() =>
     {
         const string dictated = "Never written over a new copy. ";
         var button = new System.Windows.Controls.Button { Content = "No text field here", Width = 320, Height = 60, Margin = new Thickness(12) };
-        var window = new Window
-        {
-            Title = "WinDictate smoke: copy during a paste",
-            Content = button,
-            SizeToContent = SizeToContent.WidthAndHeight,
-            Topmost = true,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen
-        };
+        var window = TestWindow("WinDictate smoke: copy during a paste", button);
         var target = new WindowsTextTarget();
-        ClipboardSnapshot saved = target.ReadClipboardAsync().GetAwaiter().GetResult();
         try
         {
             window.Show();
-            if (!Ui.TakeForeground(window))
-            {
-                Ui.Note("copy-during-paste", "NOT CHECKED: the test window could not take the keyboard focus on this machine");
-                return;
-            }
-            button.Focus();
-            Ui.Pump(200);
+            InsertionTarget here = Ui.Focus(window, button, "copy-during-paste");
             Assert.True(target.SetClipboardTextAsync("the user's own text").GetAwaiter().GetResult(), "writing to the clipboard");
 
             var inserter = new TextInserter(target);
-            Task<InsertResult> pasting = inserter.InsertAsync(dictated, new InsertOptions(TypeMode: false, ClipboardRestoreDelayMs: 300), target.CurrentTarget());
+            Task<InsertResult> pasting = inserter.InsertAsync(dictated, new InsertOptions(TypeMode: false, ClipboardRestoreDelayMs: 300), here);
             // As soon as the dictation is offered on the clipboard, copy something else, as another program would.
             var clock = Stopwatch.StartNew();
             while (clock.ElapsedMilliseconds < 3000 && !pasting.IsCompleted && Win32.ClassOf(Win32.GetClipboardOwner()) != "WinDictatePasteOffer")
@@ -798,33 +709,55 @@ public class AppSmokeTests
         finally
         {
             window.Close();
-            if (saved.Text != null) target.SetClipboardTextAsync(saved.Text).GetAwaiter().GetResult();
         }
     });
 
-    [Fact]
-    public void KeyboardHook_Installs_IgnoresSyntheticKeys_AndStopsPromptly()
+    [DesktopFact]
+    public void KeyboardHook_Installs_AndItsWorkerStopsPromptly()
     {
-        int seen = 0;
         var hook = new KeyboardHook();
-        hook.KeyEvent += (_, _, _) => Interlocked.Increment(ref seen);
+        hook.Start(); // throws if Windows refuses the hook
+        Thread? worker = hook.Worker;
         try
         {
-            hook.Start();     // throws if Windows refuses the hook
+            Assert.NotNull(worker);
             hook.Reinstall(); // as after unlock or resume
             Thread.Sleep(300);
-
-            // The hook is passive and must ignore synthetic input (its own Ctrl+V included).
-            Win32.keybd_event(Win32.VK_F24, 0, 0, UIntPtr.Zero);
-            Win32.keybd_event(Win32.VK_F24, 0, Win32.KEYEVENTF_KEYUP, UIntPtr.Zero);
-            Thread.Sleep(300);
-            Assert.Equal(0, Volatile.Read(ref seen));
+            Assert.True(worker.IsAlive);
         }
         finally
         {
             var stopping = Stopwatch.StartNew();
             hook.Dispose();
             Assert.True(stopping.ElapsedMilliseconds < 2500, $"the hook thread took {stopping.ElapsedMilliseconds} ms to stop");
+        }
+        Assert.False(worker.IsAlive, "Dispose returned with the hook thread still alive");
+    }
+
+    [Fact]
+    public void KeyboardHook_DispatchesOnlyNonInjectedKeyEvents()
+    {
+        // Exercise the actual callback filter without injecting global events or observing user input.
+        using var hook = new KeyboardHook();
+        var seen = new List<(int Key, bool Down, int Scan)>();
+        hook.KeyEvent += (key, down, scan) => seen.Add((key, down, scan));
+        var data = new NativeMethods.KBDLLHOOKSTRUCT { vkCode = 0x41, scanCode = 0x1E };
+        IntPtr pointer = Marshal.AllocHGlobal(Marshal.SizeOf(data));
+        try
+        {
+            foreach (uint flags in new uint[] { 0x10, 0 }) // LLKHF_INJECTED, then ordinary
+            {
+                data.flags = flags;
+                Marshal.StructureToPtr(data, pointer, false);
+                hook.DispatchKey((IntPtr)0x0100, pointer); // WM_KEYDOWN
+                hook.DispatchKey((IntPtr)0x0101, pointer); // WM_KEYUP
+                if (flags != 0) Assert.Empty(seen);
+            }
+            Assert.Equal(new[] { (0x41, true, 0x1E), (0x41, false, 0x1E) }, seen);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(pointer);
         }
     }
 
