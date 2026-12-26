@@ -20,7 +20,7 @@ import xml.etree.ElementTree as ET
 SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.-]{1,35})?")
 TEST = re.compile(
-    r"^(?:test_.+\.py|.+_test\.(?:go|py)|.+(?:Test|Tests|Spec)\.(?:cs|java|kt|swift)|.+[.](?:test|spec)\.[cm]?[jt]sx?)$",
+    r"^(?:test_.+\.py|.+\.Tests\.ps1|.+_test\.(?:go|py)|.+(?:Test|Tests|Spec)\.(?:cs|java|kt|swift)|.+[.](?:test|spec)\.[cm]?[jt]sx?)$",
     re.I,
 )
 PRIVATE = re.compile(

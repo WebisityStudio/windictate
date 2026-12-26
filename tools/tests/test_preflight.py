@@ -50,6 +50,8 @@ class PreflightTests(unittest.TestCase):
                 *args,
             ],
             cwd=self.root,
+            env={k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")
+                 if k in os.environ},
             stderr=subprocess.DEVNULL,
             text=True,
         ).strip()
@@ -65,6 +67,15 @@ class PreflightTests(unittest.TestCase):
         result, code = preflight.inspect(str(self.root), expected)
         self.assertNotIn(str(self.home), json.dumps(result))
         return result, code
+
+    def test_fixture_git_ignores_parent_repository_and_index(self):
+        parent_index = self.home / "unrelated-index"
+        with patch.dict(os.environ, GIT_DIR=str(self.home / "foreign.git"),
+                        GIT_WORK_TREE=str(self.home), GIT_INDEX_FILE=str(parent_index)):
+            self.seed()
+        self.assertFalse(parent_index.exists())
+        self.assertFalse((self.home / "foreign.git").exists())
+        self.assertEqual(self.repo("status", "--porcelain"), "")
 
     def test_explicit_path_and_stale_empty_roots(self):
         for bad in ("", "  ", str(self.home / "stale")):
@@ -243,6 +254,8 @@ class PreflightTests(unittest.TestCase):
                 f"<TargetFramework>{tfm}</TargetFramework></PropertyGroup></Project>"
             )
         (self.root / "tests" / "ControllerTests.cs").write_text("")
+        (self.root / "tests" / "Installer.Tests.ps1").write_text("")
+        (self.root / "tests" / "Install.ps1").write_text("")
         (self.root / "obj").mkdir()
         (self.root / "obj" / "GeneratedTests.cs").write_text("")
         data, code = self.check()
@@ -250,7 +263,7 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(
             data["tests"],
             dict(
-                candidate_files=1,
+                candidate_files=2,
                 candidate_projects=2,
                 windows_only_projects=1,
                 executed=False,

@@ -253,6 +253,16 @@ Folder scan (exit code 0; 0 = no threats):
                 self.notes.write_text(original.replace(old, new))
                 self.assertFalse(self.check()["recorded_checks_passed"])
 
+    def test_embedded_words_only_pass_the_old_substring_check(self):
+        self.notes.write_text(self.notes.read_text().replace("demo group", "demonstration grouping"))
+        old = self.check()
+        self.assertTrue(old["recorded_checks_passed"])
+        self.assertEqual(old["speech"]["whole_word_matches"], 2)
+        current = review.interpret(self.path, self.commit, self.expected,
+                                   ["send", "example", "demo", "group"], True)
+        self.assertEqual(current["speech"]["matched"], 2)
+        self.assertFalse(current["speech"]["keyword_pass"])
+
     def test_defender_failure_is_not_a_clean_scan(self):
         self.notes.write_text(
             self.notes.read_text().replace("ZIP: exit code 0", "ZIP: exit code 2")
@@ -326,9 +336,15 @@ Folder scan (exit code 0; 0 = no threats):
         self.git("commit", "-qm", "changed keywords", "--", review.SMOKE)
         changed = self.git("rev-parse", "HEAD").decode().strip()
         self.assertEqual(
-            review.pinned_test(self.root, changed), (self.expected, ["our", "Send"])
+            review.pinned_test(self.root, changed), (self.expected, ["our", "Send"], False)
         )
-        smoke.write_text(smoke.read_text().replace("Assert.Contains", "Assert.Equal"))
+        smoke.write_text(smoke.read_text().replace(
+            'Assert.Contains(word, text, StringComparison.OrdinalIgnoreCase);',
+            r'Assert.Matches($@"(?i)\b{word}\b", text);'))
+        self.git("commit", "-qm", "whole words", "--", review.SMOKE)
+        changed = self.git("rev-parse", "HEAD").decode().strip()
+        self.assertEqual(review.pinned_test(self.root, changed), (self.expected, ["our", "Send"], True))
+        smoke.write_text(smoke.read_text().replace("Assert.Matches", "Assert.Equal"))
         self.git("commit", "-qm", "different test", "--", review.SMOKE)
         changed = self.git("rev-parse", "HEAD").decode().strip()
         with self.assertRaisesRegex(package.Failure, "unknown_keyword_check"):

@@ -4,7 +4,9 @@
 
 [Windows run 51930182453](https://github.com/WebisityStudio/windictate/actions/runs/51930182453) on `07b3345` passed 447 unit, 54 Python and 42 desktop tests, including the clipboard regressions and both Settings themes. Both installation rounds, upgrade and exit from the first-run notice passed. No microphone was connected. The synthetic transcript still changed “the” to “a”. Defender identified the control file in its output, but the workflow found no matching history entry and skipped both package scans. The ZIP had verified GitHub provenance. The executable was unsigned.
 
-Use the full new revision supplied separately. This revision also changes control detection, clipboard message handling, model verification, indicators and release metadata. Require fresh evidence for the new ZIP. Read [AGENTS.md](AGENTS.md) and the [workflow checks](.agents/skills/workflow/SKILL.md). Use a fresh test profile. Keep source, GitHub, existing installations and security settings unchanged.
+[Baseline Windows run 51935030721](https://github.com/WebisityStudio/windictate/actions/runs/51935030721) on `6fa04c2` passed 447 portable, 55 Python and 42 desktop tests. Both Defender scans ran. Use invented text in a scratch document. Confirm the clipboard contents independently before pasting after a failure. Verify that Copy last dictation returns the most recent phrase.
+
+Use the full new revision supplied separately. The candidate changes audio buffers, model reads, test discovery, keyword assertions and release checks. Require fresh evidence for the new ZIP. Read [AGENTS.md](AGENTS.md) and the [workflow checks](.agents/skills/workflow/SKILL.md). Use a fresh test profile. Keep source, GitHub, existing installations and security settings unchanged.
 
 ## 1. Establish the source and build
 
@@ -33,11 +35,11 @@ Assert-ToolSuccess 'Desktop build'
 dotnet build pilot/tools/ReleaseKit -c Release --no-restore
 Assert-ToolSuccess 'ReleaseKit build'
 & .\tests\DefenderControl.Tests.ps1
-python -B -m unittest discover -s tools/tests
+python -B -m tools.check_tools
 Assert-ToolSuccess 'Python checks'
 ```
 
-Record actual counts, skips and the first failing assertion. Expect 447 portable and 55 Python tests. Two download-only cases were replaced by microphone and message layout checks. The new Python test checks test-only packages in the software inventory. Require all 13 preflight cases, including on a standard Windows account. If Windows denies symlink creation with error 1314, the test simulates link metadata for that case. Leave Developer Mode unchanged. Continue independent checks if possible. Stop on a source mismatch or failed prerequisite.
+Record actual counts, skips and the first failing assertion. Expect 448 portable and 58 Python tests, including 14 preflight and 14 ReleaseKit cases. If Windows denies symlink creation with error 1314, the test simulates link metadata for that case. Leave Developer Mode unchanged. Continue independent checks if possible. Stop on a source mismatch or failed prerequisite.
 
 The PowerShell test uses simulated reports. For a hosted build inspect both `MALWARE-SCAN.txt` and `CI-VERIFICATION.md` from the matching run. Require confirmation of the specific control detection and zero exit codes for both the ZIP and unpacked folder. A successful workflow alone is insufficient. Scan with approved endpoint protection before running on a real PC.
 
@@ -58,7 +60,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath $zip
 Get-AuthenticodeSignature -FilePath (Join-Path $runtime 'WinDictate.exe') | Select-Object Status, StatusMessage
 ```
 
-Run the verification block from the generated `START-HERE.md` inside the extracted submission. Require its explicit success message for the ZIP sidecar and the complete inventory. Confirm `05-Release/RELEASE-MANIFEST.json` has the expected `sourceCommit`, version `0.3.3`, clean source, passed tests and release-candidate flags. Quarantine failed or mismatched output. Do not use a previous ZIP or attach an unrelated CI report. Check any matching CI evidence with `tools/review.py` per [tools/README.md](tools/README.md). Report local checksums, Authenticode and GitHub build attestation separately.
+Run the verification block from the generated `START-HERE.md` in a separate PowerShell session inside the extracted submission. This keeps its checksum variable `$expected` separate from the pinned commit. Require its explicit success message for the ZIP sidecar and the complete inventory. Confirm `05-Release/RELEASE-MANIFEST.json` has the expected `sourceCommit`, version `0.3.3`, clean source, passed tests and release-candidate flags. Quarantine failed or mismatched output. Do not use a previous ZIP or attach an unrelated CI report. Check any matching CI evidence with `tools/review.py` per [tools/README.md](tools/README.md). Report local checksums, Authenticode and GitHub build attestation separately.
 
 ## 3. Exercise the interactive desktop
 

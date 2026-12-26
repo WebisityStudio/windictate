@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace ReleaseKit;
 
@@ -226,7 +227,9 @@ public static class BuildCommand
         if (!options.Flag("skip-tests"))
         {
             ctx.Say("Running the unit tests (includes the guards against network code, cleanup endpoints, history and audio files)");
-            Run(root, "dotnet", "test tests/WinDictate.Tests/WinDictate.Tests.csproj -c Release --no-restore", ctx);
+            Run(root, "dotnet", "test tests/WinDictate.Tests/WinDictate.Tests.csproj -c Release --no-restore " +
+                $"--logger \"trx;LogFileName=WinDictate.Tests.trx\" --results-directory \"{ctx.WorkDir}\"", ctx);
+            RequireUnitResults(Path.Combine(ctx.WorkDir, "WinDictate.Tests.trx"));
             ctx.UnitTestsPassed = true;
         }
         else ctx.Say("Unit tests SKIPPED (--skip-tests): this package is not a release candidate");
@@ -361,6 +364,27 @@ public static class BuildCommand
 
         int files = Directory.GetFiles(publish, "*", SearchOption.AllDirectories).Length;
         ctx.Say($"Program folder: {files} files, .NET runtime {ctx.RuntimeVersion}, ONNX Runtime {ctx.OnnxRuntimeVersion}");
+    }
+
+    public static void RequireUnitResults(string path)
+    {
+        var run = XElement.Load(path);
+        XNamespace ns = run.Name.Namespace;
+        var counters = run.Element(ns + "ResultSummary")?.Element(ns + "Counters");
+        var results = run.Element(ns + "Results")?.Elements(ns + "UnitTestResult").ToArray() ?? [];
+        var names = results.Select(r => (string?)r.Attribute("testName") ?? "").ToHashSet(StringComparer.Ordinal);
+        const string guard = "WinDictate.Tests.PilotGuardTests.";
+        // Review this floor when deliberately retiring tests. dotnet test can exit 0 on empty discovery.
+        if (results.Length < 448 || names.Count != results.Length || names.Any(string.IsNullOrWhiteSpace)
+            || !int.TryParse((string?)counters?.Attribute("total"), out int total) || total != results.Length
+            || !int.TryParse((string?)counters?.Attribute("passed"), out int passed) || passed != results.Length
+            || results.Any(r => (string?)r.Attribute("outcome") != "Passed")
+            || names.Count(n => n.StartsWith(guard, StringComparison.Ordinal)) < 19
+            || !names.Contains(guard + "NoNetworkCode") || !names.Contains(guard + "NoTranscriptHistory")
+            || !names.Contains(guard + "FilesAreWrittenOnlyForSettingsAndTheLog")
+            || !names.Contains(guard + "ThePackageVersionsAreLocked")
+            || !names.Contains(guard + "GitHubWorkflows_PinActionsRunnersAndLockedRestore"))
+            throw new ReleaseException("Unit test evidence is missing, incomplete or contains skipped tests.");
     }
 
     /// <summary>Runs a command in <paramref name="workingDir"/>; throws if it fails. Returns its standard output.</summary>

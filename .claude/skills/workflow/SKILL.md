@@ -13,6 +13,8 @@ description: Check WinDictate source, package integrity, speech tests and local 
 
 First check the package commit. If it differs from the requested commit, mark the mismatch and leave every downstream result unknown for the requested build. This includes audio, transcription, attestation and signing.
 
+With the adjacent Windows CI report, use `tools/review.py` once. A returned `package.verified=true` covers the complete archive. When that result or the report is missing, use `tools/package.py` for archive integrity alone and withhold Windows claims. Recheck after any input changes. Verify GitHub provenance separately.
+
 For a matching package, consider live capture and file transcription independently. Read the raw evidence for each.
 
 | Live capture evidence | Microphone result |

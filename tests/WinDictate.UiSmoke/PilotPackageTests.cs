@@ -104,13 +104,13 @@ public class PilotPackageTests
         double seconds = (audio.Length - 44) / 32000.0;
         var run = Stopwatch.StartNew();
         string text;
-        using (var stream = new MemoryStream(audio, writable: false))
+        using (var stream = new MemoryStream(audio, 0, audio.Length, writable: false, publiclyVisible: true))
             text = await transcriber.TranscribeAsync(stream, settings);
         run.Stop();
 
         _output.WriteLine($"Transcript: {text}");
         foreach (string word in new[] { "quarterly", "report", "finance", "Friday" })
-            Assert.Contains(word, text, StringComparison.OrdinalIgnoreCase);
+            Assert.Matches($@"(?i)\b{word}\b", text);
         Ui.Note("offline-transcription",
             $"checked: the packaged ONNX engine and {PilotModel.DisplayName} transcribed {seconds:F1} s of synthesised speech and matched all keywords in {run.Elapsed.TotalSeconds:F1} s " +
             $"(model check and load {load.Elapsed.TotalSeconds:F1} s, {Environment.ProcessorCount} logical processors). Transcript: \"{text.Trim()}\"");

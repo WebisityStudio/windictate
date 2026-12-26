@@ -18,6 +18,11 @@ on:
     branches: [ restricted-pilot-build, restricted-pilot-parakeet ]
     tags: [ 'pilot-v*' ]
   workflow_dispatch:
+    inputs:
+      ten_passes:
+        description: Repeat all test suites nine more times on this disposable runner
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -67,7 +72,7 @@ jobs:
         shell: pwsh
         run: |
           ./tests/DefenderControl.Tests.ps1
-          python -B -m unittest discover -s tools/tests
+          python -B -m tools.check_tools
 
       - name: Locate the package
         id: pkg
@@ -103,12 +108,55 @@ jobs:
           WINDICTATE_UI_SMOKE_DISPOSABLE: '1'
           PILOT_SMOKE_REQUIRED: '1'
           PILOT_RUNTIME_DIR: ${{ steps.pkg.outputs.runtime }}
+          TEN_PASSES: ${{ inputs.ten_passes }}
         run: |
           $env:PILOT_SPEECH_WAV = Join-Path $env:RUNNER_TEMP 'pilot-speech.wav'
-          dotnet test tests/WinDictate.UiSmoke/WinDictate.UiSmoke.csproj -c Release --no-restore --logger "console;verbosity=normal"
-          if ($LASTEXITCODE -ne 0) { throw 'Windows smoke tests failed' }
-          "## Windows tests`n`n" + ((Get-Content "$env:UI_SMOKE_OUT\notes.txt" -ErrorAction SilentlyContinue | ForEach-Object { "- $_" }) -join "`n") + "`n" |
-            Add-Content -Encoding utf8 "$env:PILOT_OUT\CI-VERIFICATION.md"
+          $evidence = $env:UI_SMOKE_OUT
+          $passes = if ($env:TEN_PASSES -eq 'true') { 10 } else { 1 }
+          $unit = @(Get-ChildItem -LiteralPath (Join-Path $env:PILOT_OUT '_work') -Recurse -Filter 'WinDictate.Tests.trx' -File)
+          if ($unit.Count -ne 1) { throw 'Expected one portable test report from ReleaseKit' }
+          Copy-Item -LiteralPath $unit[0].FullName -Destination $evidence -ErrorAction Stop
+          $initial = [xml](Get-Content -LiteralPath $unit[0].FullName -Raw -ErrorAction Stop)
+          $inventory = @{ 'WinDictate.Tests' = @($initial.TestRun.Results.UnitTestResult.testName | Sort-Object) }
+          function Test-Suite([string]$project, [int]$minimum, [int]$pass) {
+            $flags = if ($pass -eq 1) { @('--logger', 'console;verbosity=normal') } else { @('--no-build') }
+            dotnet test "tests/$project" -c Release --no-restore @flags --results-directory $env:UI_SMOKE_OUT --logger "trx;LogFileName=$project.trx"
+            if ($LASTEXITCODE -ne 0) { throw "$project failed on pass $pass" }
+            $report = [xml](Get-Content -LiteralPath (Join-Path $env:UI_SMOKE_OUT "$project.trx") -Raw -ErrorAction Stop)
+            $counts = $report.TestRun.ResultSummary.Counters
+            $names = @($report.TestRun.Results.UnitTestResult.testName | Sort-Object)
+            if ($names.Count -lt $minimum -or $names.Count -ne [int]$counts.total -or $counts.passed -ne $counts.total -or
+                @($names | Sort-Object -Unique -CaseSensitive).Count -ne $names.Count) {
+              throw "$project incomplete on pass $pass"
+            }
+            if ($inventory.ContainsKey($project) -and (Compare-Object $inventory[$project] $names -CaseSensitive)) {
+              throw "$project discovery changed on pass $pass"
+            }
+            $inventory[$project] = $names
+            "Pass $pass $project passed $($counts.passed) tests" >> $env:GITHUB_STEP_SUMMARY
+          }
+          foreach ($pass in 1..$passes) {
+            if ($pass -gt 1) {
+              $env:UI_SMOKE_OUT = Join-Path $evidence "pass-$pass"
+              New-Item -ItemType Directory -Path $env:UI_SMOKE_OUT -ErrorAction Stop | Out-Null
+              ./tests/DefenderControl.Tests.ps1
+              powershell -NoProfile -File ./tests/Installer.Tests.ps1
+              if ($LASTEXITCODE -ne 0) { throw "Installer tests failed on pass $pass" }
+              python -B -m tools.check_tools
+              if ($LASTEXITCODE -ne 0) { throw "Tool tests failed on pass $pass" }
+              Test-Suite 'WinDictate.Tests' 448 $pass
+            }
+            Test-Suite 'WinDictate.UiSmoke' 42 $pass
+            $notes = @(Get-Content -LiteralPath "$env:UI_SMOKE_OUT\notes.txt" -ErrorAction Stop)
+            foreach ($label in 'packaged-model', 'microphone-api', 'offline-transcription', 'offline-verbatim') {
+              $entry = @($notes -like "${label}:*")
+              if ($entry.Count -ne 1 -or $entry[0] -notmatch "^${label}:\s+\S") { throw "Missing or duplicate $label evidence" }
+            }
+            if ($pass -eq 1) {
+              "## Windows tests`n`n" + (($notes | ForEach-Object { "- $_" }) -join "`n") + "`n" |
+                Add-Content -Encoding utf8 "$env:PILOT_OUT\CI-VERIFICATION.md"
+            }
+          }
 
       - name: Network audit and footprint of the running program
         shell: pwsh

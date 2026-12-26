@@ -34,7 +34,9 @@ var ctx = new ReleaseContext {
     OutputRoot = args[0], Dirty = args[1] == "dirty", UnitTestsPassed = args[2] == "passed"
 };
 try {
-    if (args[1] == "collision") {
+    if (args[1] == "trx") {
+        BuildCommand.RequireUnitResults(args[0]);
+    } else if (args[1] == "collision") {
         using var first = ctx.ReserveOutput();
         using var second = ctx.ReserveOutput();
     } else if (args[1] == "model") {
@@ -146,6 +148,30 @@ class ReleaseKitTests(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stdout)
         return result.stdout
 
+    def test_complete_test_report_requires_passed_cases_and_pilot_guards(self):
+        report = self.work / "tests.trx"
+
+        def check(total=448, passed=448, outcome="Passed", prefix="WinDictate.Tests.PilotGuardTests.",
+                  repeated=False, guards=19, code=1):
+            critical = ["NoNetworkCode", "NoTranscriptHistory", "FilesAreWrittenOnlyForSettingsAndTheLog",
+                        "ThePackageVersionsAreLocked", "GitHubWorkflows_PinActionsRunnersAndLockedRestore"]
+            names = [prefix + (critical[i] if i < len(critical) else str(i)) if i < guards
+                     else f"Fixture.Other.{0 if repeated else i}" for i in range(total)]
+            results = "".join(f'<UnitTestResult testName="{name}" outcome="{outcome}"/>' for name in names)
+            report.write_text(f'<TestRun xmlns="urn:fixture"><Results>{results}</Results>'
+                              f'<ResultSummary><Counters total="{total}" passed="{passed}"/>'
+                              '</ResultSummary></TestRun>')
+            self.invoke(report, "trx", "unused", code=code, probe=True)
+
+        check(code=0)
+        check(total=0, passed=0)
+        check(total=447, passed=447)
+        check(prefix="OtherPilotGuardTests.")
+        check(guards=18)
+        check(repeated=True)
+        check(passed=447)
+        check(outcome="NotExecuted")
+
     def test_optional_list_and_unusable_requested_list(self):
         (self.folder / "note.md").write_text("clean")
         self.invoke("sanitize", "--path", self.folder, code=0)
@@ -251,6 +277,7 @@ class ReleaseKitTests(unittest.TestCase):
             ET.SubElement(item, "PathInPackage").text = package
             ET.SubElement(item, "RelativePath").text = relative
         fixture.append(target)
+        shutil.copy(ROOT / "global.json", self.folder)
         ET.ElementTree(fixture).write(self.folder / "publish.proj")
         output = subprocess.check_output(
             ["dotnet", "msbuild", "publish.proj", "-nologo", "-t:KeepOnlyX64SpeechEngine",

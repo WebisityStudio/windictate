@@ -62,15 +62,23 @@ def pinned_test(root, commit, workflow=None):
     )
     require(
         test[loop + 1 : loop + 2]
-        == ["Assert.Contains(word, text, StringComparison.OrdinalIgnoreCase);"],
+        in (["Assert.Contains(word, text, StringComparison.OrdinalIgnoreCase);"],
+            [r'Assert.Matches($@"(?i)\b{word}\b", text);']),
         "unknown_keyword_check",
     )
     words = json.loads("[" + literal + "]")
+    whole_words = test[loop + 1].startswith("Assert.Matches(")
     require(
-        words and all(w.lower() in speech.lower() for w in words),
+        words and matches(words, speech, whole_words) == len(words),
         "inconsistent_keyword_check",
     )
-    return speech, words
+    return speech, words, whole_words
+
+
+def matches(words, text, whole_words):
+    if whole_words:
+        return sum(bool(re.search(rf"\b{re.escape(w)}\b", text, re.I)) for w in words)
+    return sum(w.lower() in text.lower() for w in words)
 
 
 def report_lines(path):
@@ -84,7 +92,7 @@ def report_lines(path):
     return [s.strip() for s in data.decode("utf-8-sig").splitlines() if s.strip()]
 
 
-def interpret(path, commit, expected, words, *, require_control_event=False):
+def interpret(path, commit, expected, words, whole_words, *, require_control_event=False):
     lines = report_lines(path.with_name("CI-VERIFICATION.md"))
     require(
         lines[:1] == ["# Windows verification of " + path.stem]
@@ -107,7 +115,8 @@ def interpret(path, commit, expected, words, *, require_control_event=False):
         r'Transcript: "([^"]{1,2000})"',
         "speech_evidence",
     )
-    matched = sum(w.lower() in actual.lower() for w in words)
+    matched = matches(words, actual, True)
+    recorded = matched if whole_words else matches(words, actual, False)
     verbatim = actual == expected
     exact_notes = [s for s in lines if s.startswith("- offline-verbatim:")]
     if exact_notes:
@@ -198,8 +207,10 @@ def interpret(path, commit, expected, words, *, require_control_event=False):
         speech=dict(
             synthetic=True,
             keyword_count=len(words),
-            matched=matched,
-            keyword_pass=matched == len(words),
+            assertion="whole_words" if whole_words else "substrings",
+            whole_word_matches=matched,
+            matched=recorded,
+            keyword_pass=recorded == len(words),
             verbatim=verbatim,
             microphone_devices=count,
             live_voice_verified=False,
