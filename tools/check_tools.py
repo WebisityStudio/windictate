@@ -34,7 +34,7 @@ def main():
         raise RuntimeError(loader.errors or "No tool tests discovered")
     # Start the compiler-heavy ReleaseKit fixture first. Keep other modules discoverable.
     modules = {type(test).__module__ for test in tests}
-    minimum = {"test_package": 15, "test_preflight": 14, "test_releasekit": 14, "test_review": 15}
+    minimum = {"test_package": 15, "test_preflight": 14, "test_releasekit": 20, "test_review": 15}
     counts = Counter(type(test).__module__ for test in tests)
     if any(counts[m] < n for m, n in minimum.items()):
         raise RuntimeError(f"Incomplete tool test discovery: {counts}")

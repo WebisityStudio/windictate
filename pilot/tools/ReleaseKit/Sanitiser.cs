@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -18,6 +19,16 @@ public sealed record Finding(string File, int Line, string Category, string Exce
 /// </summary>
 public static class Sanitiser
 {
+    private const int MiB = 1024 * 1024;
+    private const int MaxEntries = 4096;
+    private const int MaxArchiveBytes = 96 * MiB;
+    private const int MaxTextBytes = 8 * MiB;
+    private const int MaxLineChars = 64 * 1024;
+    private const int MaxFindings = 8192;
+
+    private static ReleaseException Incomplete(string reason) =>
+        new($"Scan incomplete: {reason}. No sanitisation approval can be given.");
+
     private static readonly string[] TextExtensions =
     {
         ".md", ".txt", ".json", ".csv", ".ps1", ".sh", ".py", ".cs", ".xaml", ".csproj", ".props", ".targets", ".sln",
@@ -89,19 +100,29 @@ public static class Sanitiser
             string displayPath = CheckName(file, findings, privateTerms);
             if (file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             {
-                using var zip = ZipFile.OpenRead(full);
+                using var source = File.OpenRead(full);
+                int count = CheckArchiveDirectory(source);
+                using var zip = new ZipArchive(source, ZipArchiveMode.Read);
+                if (zip.Entries.Count != count) throw Incomplete("inconsistent ZIP directory");
+                long remaining = MaxArchiveBytes;
                 foreach (var entry in zip.Entries)
                 {
+                    if (entry.FullName.Length > 1024 || entry.Length < 0 || entry.Length > remaining)
+                        throw Incomplete("ZIP name or expanded size exceeds the limit");
+                    remaining -= entry.Length;
                     string inner = CheckName($"{displayPath}!/{entry.FullName}", findings, privateTerms);
-                    if (entry.Length == 0 || !IsText(entry.FullName)) continue;
-                    using var reader = new StreamReader(entry.Open(), Encoding.UTF8);
-                    ScanText(inner, reader.ReadToEnd(), findings, allowedHosts, privateTerms, machineMarkers);
+                    if (!IsText(entry.FullName)) continue;
+                    if (entry.Length > MaxTextBytes) throw Incomplete("expanded ZIP text exceeds 8 MiB");
+                    using var data = entry.Open();
+                    using var bounded = new EntryStream(data, entry.Length);
+                    ScanText(inner, bounded, findings, allowedHosts, privateTerms, machineMarkers);
                     ArchiveEntriesScanned++;
                 }
             }
             else if (IsText(file))
             {
-                ScanText(displayPath, File.ReadAllText(full), findings, allowedHosts, privateTerms, machineMarkers);
+                using var data = File.OpenRead(full);
+                ScanText(displayPath, data, findings, allowedHosts, privateTerms, machineMarkers);
             }
             else if (!IsVerifiedModelBinary(file, full, verifiedModelBinaries, pinnedModels))
             {
@@ -116,9 +137,65 @@ public static class Sanitiser
     public static int ArchiveEntriesScanned { get; private set; }
     public static int PrivateTermCount { get; private set; }
 
+    // ZipArchive materialises the directory when Entries is accessed. Bound it
+    // first, on the same open file. Only single-volume, non-ZIP64 source ZIPs
+    // fit this package format. Git archive includes a commit comment.
+    private static int CheckArchiveDirectory(FileStream source)
+    {
+        const int endRecordSize = 22;
+        var tail = new byte[Math.Min(source.Length, endRecordSize + ushort.MaxValue)];
+        source.Position = source.Length - tail.Length;
+        source.ReadExactly(tail);
+        source.Position = 0;
+        int end = tail.AsSpan().LastIndexOf("PK\u0005\u0006"u8);
+        if (end < 0 || end + endRecordSize > tail.Length) throw Incomplete("invalid ZIP directory");
+        var record = tail.AsSpan(end);
+        ushort count = BinaryPrimitives.ReadUInt16LittleEndian(record[10..]);
+        uint size = BinaryPrimitives.ReadUInt32LittleEndian(record[12..]);
+        uint offset = BinaryPrimitives.ReadUInt32LittleEndian(record[16..]);
+        if (BinaryPrimitives.ReadUInt32LittleEndian(record[4..]) != 0 ||
+            BinaryPrimitives.ReadUInt16LittleEndian(record[8..]) != count || count > MaxEntries ||
+            size > 2 * MiB || (long)offset + size != source.Length - record.Length ||
+            endRecordSize + BinaryPrimitives.ReadUInt16LittleEndian(record[20..]) != record.Length)
+            throw Incomplete("unsupported ZIP or directory limit exceeded");
+        return count;
+    }
+
+    // Each entry has already been charged against both byte limits. Enforce
+    // that charge on the actual decompressed stream, including its final read.
+    private sealed class EntryStream(Stream source, long remaining) : Stream
+    {
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override int Read(Span<byte> buffer)
+        {
+            if (buffer.IsEmpty) return 0;
+            int read = source.Read(buffer[..(int)Math.Min(buffer.Length, remaining + 1)]);
+            if (read > remaining || (read == 0 && remaining != 0))
+                throw Incomplete("expanded data differs from ZIP entry size");
+            remaining -= read;
+            return read;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void Flush() { }
+    }
+
     private static bool IsText(string name) =>
         TextExtensions.Any(e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase)) ||
         Path.GetFileName(name) is "LICENSE" or "README";
+
+    private static void Record(List<Finding> findings, Finding finding)
+    {
+        if (findings.Count >= MaxFindings) throw Incomplete("too many findings");
+        findings.Add(finding);
+    }
 
     private static string CheckName(string file, List<Finding> findings, string[] privateTerms)
     {
@@ -126,10 +203,10 @@ public static class Sanitiser
         bool privatePath = privateTerms.Any(term => file.Contains(term, StringComparison.OrdinalIgnoreCase));
         string displayPath = privatePath ? "[path withheld]" : file;
         if (privatePath)
-            findings.Add(new Finding(displayPath, 0, "Private term in path", "[term withheld]", Blocking: true));
+            Record(findings, new Finding(displayPath, 0, "Private term in path", "[term withheld]", Blocking: true));
         if (SensitiveNames.Any(n => name.Equals(n, StringComparison.OrdinalIgnoreCase)) ||
             SensitiveExtensions.Any(e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase)))
-            findings.Add(new Finding(displayPath, 0, "Sensitive file name", privatePath ? "[withheld]" : name, Blocking: true));
+            Record(findings, new Finding(displayPath, 0, "Sensitive file name", privatePath ? "[withheld]" : name, Blocking: true));
         return displayPath;
     }
 
@@ -144,29 +221,55 @@ public static class Sanitiser
         file.EndsWith("pilot/tools/ReleaseKit/Sanitiser.cs", StringComparison.Ordinal) ||
         file.EndsWith("tests/WinDictate.Tests/PilotGuardTests.cs", StringComparison.Ordinal);
 
-    private static void ScanText(string file, string text, List<Finding> findings, HashSet<string> allowedHosts,
+    private static IEnumerable<string> Lines(Stream data)
+    {
+        using var reader = new StreamReader(data, Encoding.UTF8, leaveOpen: true);
+        var line = new StringBuilder();
+        var buffer = new char[4096];
+        int read;
+        while ((read = reader.Read(buffer, 0, buffer.Length)) != 0)
+        {
+            for (int i = 0; i < read; i++)
+            {
+                if (buffer[i] == '\n')
+                {
+                    yield return line.ToString();
+                    line.Clear();
+                }
+                else
+                {
+                    if (line.Length == MaxLineChars) throw Incomplete("text line exceeds 65536 characters");
+                    line.Append(buffer[i]);
+                }
+            }
+        }
+        if (line.Length != 0) yield return line.ToString();
+    }
+
+    private static void ScanText(string file, Stream data, List<Finding> findings, HashSet<string> allowedHosts,
         string[] privateTerms, string[] machineMarkers)
     {
         bool thirdParty = IsThirdPartyText(file);
         bool scanner = IsScannerDefinition(file);
-        string[] lines = text.Split('\n');
-        for (int i = 0; i < lines.Length; i++)
+        int n = 0;
+        foreach (string line in Lines(data))
         {
-            string line = lines[i];
-            int n = i + 1;
+            n++;
             // A second match on this line (e.g. a keyword or address) could disclose the same term.
             bool containsTerm = privateTerms.Any(term => line.Contains(term, StringComparison.OrdinalIgnoreCase));
             if (containsTerm && privateTerms.Any(term => Regex.IsMatch(line, $@"(?i)(?<![A-Za-z0-9]){Regex.Escape(term)}(?![A-Za-z0-9])")))
             {
-                findings.Add(new Finding(file, n, "Private term (supplied at build time)", "[term withheld]", Blocking: true));
+                Record(findings, new Finding(file, n, "Private term (supplied at build time)", "[term withheld]", Blocking: true));
                 continue;
             }
             bool machineName = machineMarkers.Any(marker => line.Contains(marker, StringComparison.OrdinalIgnoreCase));
             bool credential = Secret.IsMatch(line);
-            void Add(string category, string excerpt, bool blocking, string? note = null) =>
-                findings.Add(new Finding(file, n, category, machineName || credential || containsTerm ? "[withheld]" : Short(excerpt),
+            void Add(string category, string excerpt, bool blocking, string? note = null)
+            {
+                Record(findings, new Finding(file, n, category, machineName || credential || containsTerm ? "[withheld]" : Short(excerpt),
                     blocking && !thirdParty && !scanner,
                     thirdParty ? "third-party licence text (public)" : scanner ? "scanner or guard definition" : note));
+            }
 
             foreach (Match m in WindowsHome.Matches(line)) Add("Personal Windows path", m.Value, true);
             foreach (Match m in UnixHome.Matches(line)) Add("Personal home path", m.Value, true);
@@ -185,7 +288,7 @@ public static class Sanitiser
             }
             if (credential) Add("Credential-like string", "[withheld]", true);
             if (machineName)
-                findings.Add(new Finding(file, n, "Build machine user or computer name", "[name withheld]", Blocking: !thirdParty));
+                Record(findings, new Finding(file, n, "Build machine user or computer name", "[name withheld]", Blocking: !thirdParty));
             foreach (Match m in Keyword.Matches(line))
                 Add("Keyword for review: " + m.Value.ToLowerInvariant(), line.Trim(), false, "reviewed: see context");
         }
@@ -251,7 +354,7 @@ public static class Sanitiser
                     data.AsSpan().IndexOf(encoding.GetBytes(needle.ToLowerInvariant())) >= 0 ||
                     data.AsSpan().IndexOf(encoding.GetBytes(needle.ToUpperInvariant())) >= 0)
                 {
-                    findings.Add(new Finding(file, 0, category + " (in a binary)", "[withheld]", Blocking: true));
+                    Record(findings, new Finding(file, 0, category + " (in a binary)", "[withheld]", Blocking: true));
                     break;
                 }
             }

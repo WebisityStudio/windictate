@@ -20,7 +20,7 @@ public class HotkeyMonitorTests
 
     public HotkeyMonitorTests()
     {
-        _monitor = new HotkeyMonitor("Ctrl+Alt");
+        _monitor = new HotkeyMonitor("Ctrl+Alt") { InputDesktopActive = () => true };
         _monitor.PhysicalKeyCheck = vk => _physicallyDown.Contains(vk);
         _monitor.SessionStarted += _ => _events.Add("start");
         _monitor.SessionEnded += (_, reason) => _events.Add(Name(reason));
@@ -421,7 +421,7 @@ public class HotkeyMonitorTests
     public void SingleSidedToken_Works()
     {
         var events = new List<string>();
-        var monitor = new HotkeyMonitor("RCtrl");
+        var monitor = new HotkeyMonitor("RCtrl") { InputDesktopActive = () => true };
         monitor.PhysicalKeyCheck = _physicallyDown.Contains;
         monitor.SessionStarted += _ => events.Add("start");
         monitor.SessionEnded += (_, reason) => events.Add(Name(reason));
@@ -548,6 +548,7 @@ public class HotkeyMonitorTests
         var keyboard = new ConcurrentDictionary<int, byte>();
         var monitor = new HotkeyMonitor("Ctrl+Alt")
         {
+            InputDesktopActive = () => true,
             PhysicalKeyCheck = keyboard.ContainsKey,
             WatchdogMissesToCancel = 1
         };
@@ -726,6 +727,56 @@ public class HotkeyMonitorTests
         Release(LAlt);
         Release(LCtrl);
         Assert.Equal(new[] { "start", "cancel" }, _events);
+    }
+
+    [Fact]
+    public void HandsFree_DesktopLossCancelsAndRequiresFreshShortcut()
+    {
+        AllowHandsFree();
+        Tap();
+        Assert.True(_monitor.WatchdogTick());
+        _monitor.InputDesktopActive = () => false;
+        _monitor.WatchdogTick();
+        Assert.Equal(new[] { "start", "hands-free", "cancel" }, _events);
+        Tap();
+        Assert.Equal(3, _events.Count);
+        _monitor.InputDesktopActive = () => true;
+        Assert.False(_monitor.WatchdogTick());
+        Assert.Equal(3, _events.Count);
+        Tap();
+        Assert.Equal(new[] { "start", "hands-free" }, _events.Skip(3));
+    }
+
+    [Theory]
+    [InlineData("timeout")]
+    [InlineData("pause")]
+    [InlineData("tap")]
+    [InlineData("release")]
+    public void DesktopLoss_BeforeNextWatchdogTickCannotKeepAudio(string stop)
+    {
+        AllowHandsFree();
+        if (stop == "release") PressLeftCtrlThenLeftAlt();
+        else Tap();
+        _monitor.InputDesktopActive = () => false;
+        switch (stop)
+        {
+            case "timeout": Assert.True(_monitor.StopSession(1)); break;
+            case "pause": _monitor.Enabled = false; break;
+            case "tap": Tap(); break;
+            case "release": _now += 600; Release(LAlt); break;
+        }
+        Assert.Equal("cancel", _events.Last());
+        Assert.DoesNotContain("stop", _events);
+        Assert.DoesNotContain("end", _events);
+    }
+
+    [Fact]
+    public void DesktopLoss_RejectsAnUnverifiedStart()
+    {
+        AllowHandsFree();
+        _monitor.InputDesktopActive = () => false;
+        Tap();
+        Assert.Empty(_events);
     }
 
     [Fact]

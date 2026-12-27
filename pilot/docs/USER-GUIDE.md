@@ -25,7 +25,7 @@ If holding the keys is tiring, switch on **Hands-free** in Settings > Advanced. 
 2. **Speak** for as long as you need, up to 5 minutes. "Stops in 30 seconds" appears before the limit (for a few seconds, if you use the Edge glow); what you said up to then is kept.
 3. **Tap Ctrl+Alt again** to finish. Stay in the same window, so the text can go in.
 
-**Esc** cancels and throws the audio away (the app in front gets the Esc key too). Locking the PC also cancels. Holding the keys still works as before. The microphone hears everything nearby while hands-free is on, so stop it before you talk to someone or answer a call.
+**Esc** cancels and throws the audio away (the app in front gets the Esc key too). Locking the PC or switching to the Windows secure desktop also cancels recording. After you return, start again with a fresh shortcut. Holding the keys still works as before. The microphone hears everything nearby while hands-free is on, so stop it before you talk to someone or answer a call.
 
 ## Check what you dictated
 

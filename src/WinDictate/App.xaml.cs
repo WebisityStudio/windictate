@@ -123,6 +123,7 @@ public partial class App : Application
         _controller.Start();
 
         _hotkeys = new HotkeyMonitor(_settings.Hotkey);
+        _hotkeys.DesktopInterrupted += _controller.OnDesktopInterrupted;
         ApplyHandsFree();
         _hotkeys.SessionStarted += id => _controller!.OnSessionStarted(id);
         _hotkeys.SessionHandsFree += id => _controller!.OnSessionHandsFree(id, _hotkeys!.ActiveHotkeyText);
@@ -143,6 +144,7 @@ public partial class App : Application
         // The hook runs on its own thread and calls the hotkey state machine
         // directly from the hook callback (see KeyboardHook and HotkeyMonitor).
         _hook = new KeyboardHook();
+        _hook.DesktopSwitched += _hotkeys.OnDesktopSwitch;
         _hook.KeyEvent += (vk, down, scanCode) => _hotkeys!.OnKeyEvent(vk, down, scanCode);
 
         // Stop recording if the workstation locks or disconnects — the key-up

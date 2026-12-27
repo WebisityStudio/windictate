@@ -151,7 +151,7 @@ class ReleaseKitTests(unittest.TestCase):
     def test_complete_test_report_requires_passed_cases_and_pilot_guards(self):
         report = self.work / "tests.trx"
 
-        def check(total=454, passed=454, outcome="Passed", prefix="WinDictate.Tests.PilotGuardTests.",
+        def check(total=466, passed=466, outcome="Passed", prefix="WinDictate.Tests.PilotGuardTests.",
                   repeated=False, guards=19, code=1):
             critical = ["NoNetworkCode", "NoTranscriptHistory", "FilesAreWrittenOnlyForSettingsAndTheLog",
                         "ThePackageVersionsAreLocked", "GitHubWorkflows_PinActionsRunnersAndLockedRestore"]
@@ -165,11 +165,11 @@ class ReleaseKitTests(unittest.TestCase):
 
         check(code=0)
         check(total=0, passed=0)
-        check(total=453, passed=453)
+        check(total=465, passed=465)
         check(prefix="OtherPilotGuardTests.")
         check(guards=18)
         check(repeated=True)
-        check(passed=453)
+        check(passed=465)
         check(outcome="NotExecuted")
 
     def test_optional_list_and_unusable_requested_list(self):
@@ -210,6 +210,48 @@ class ReleaseKitTests(unittest.TestCase):
                 with zipfile.ZipFile(self.folder / "source.zip", "w") as archive:
                     archive.writestr(name, body)
                 self.assertIn("BLOCKING " + reason, self.invoke(*self.scan, self.deny))
+
+    def test_archive_rejects_excess_entries_even_if_empty(self):
+        with zipfile.ZipFile(self.folder / "many.zip", "w") as archive:
+            for index in range(4097):
+                archive.writestr(f"{index}.bin", b"")
+        self.assertIn("Scan incomplete", self.invoke(*self.scan, self.deny))
+
+    def test_archive_expanded_budget_includes_nontext_members(self):
+        block = b" " * (1024 * 1024)
+        with zipfile.ZipFile(self.folder / "data.zip", "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for index in range(96):
+                archive.writestr(f"{index}.bin", block)
+            archive.writestr("last.txt", "x")
+        self.assertIn("Scan incomplete", self.invoke(*self.scan, self.deny))
+
+    def test_archive_bom_line_numbers_and_final_unterminated_line(self):
+        with zipfile.ZipFile(self.folder / "snapshot.zip", "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.comment = b"0123456789abcdef" * 2 + b"01234567"
+            archive.writestr("src/source.cs", ("\r\n" * 3000 + MARKER).encode("utf-16"))
+        output = self.invoke(*self.scan, self.deny)
+        self.assertIn("Private term", output)
+        self.assertIn("source.cs:3001:", output)
+
+    def test_archive_stops_at_finding_budget(self):
+        with zipfile.ZipFile(self.folder / "findings.zip", "w") as archive:
+            archive.writestr("review.md", "token\n" * 8193)
+        self.assertIn("Scan incomplete", self.invoke(*self.scan, self.deny))
+
+    def test_archive_rejects_large_text_entry_without_disclosing_its_path(self):
+        with zipfile.ZipFile(self.folder / "large.zip", "w") as archive:
+            archive.writestr(f"{MARKER}.txt", b" " * (8 * 1024 * 1024 + 1))
+        self.assertIn("Scan incomplete", self.invoke(*self.scan, self.deny))
+
+    def test_archive_rejects_long_line_and_reports_terms_across_read_boundaries(self):
+        for length, expected in ((65536, "Private term"), (65537, "Scan incomplete")):
+            with self.subTest(length=length):
+                with zipfile.ZipFile(self.folder / "lines.zip", "w") as archive:
+                    archive.writestr("note.txt", " " * length + "\n" + " " * 4090 + MARKER)
+                result = self.invoke(*self.scan, self.deny)
+                self.assertIn(expected, result)
+                if length == 65536:
+                    self.assertIn("note.txt:2:", result)
 
     def test_private_paths_and_keyword_excerpts_are_withheld_everywhere(self):
         private = self.folder / (MARKER + ".md")

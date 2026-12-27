@@ -68,6 +68,8 @@ public sealed class HotkeyMonitor
     /// <summary>A session started or the combo was poisoned: <see cref="WatchdogTick"/>
     /// must run until it returns false.</summary>
     public event Action? WatchdogNeeded;
+    internal event Action? DesktopInterrupted;
+    internal Func<bool> InputDesktopActive { get; set; } = NativeMethods.IsInputDesktop;
 
     // Toggled from the UI thread, read on the keyboard-hook thread.
     private volatile bool _enabled = true;
@@ -282,7 +284,7 @@ public sealed class HotkeyMonitor
             // would still report it as down (its async state is updated after
             // this callback), which used to keep the hotkey dead after a cancel
             // until some unrelated key was typed.
-            if (_poisoned && _down.Count == 0 && !AnyRequiredDown(vk, down))
+            if (_poisoned && _down.Count == 0 && !AnyRequiredDown(vk, down) && InputDesktopActive())
                 _poisoned = false;
         }
     }
@@ -300,6 +302,18 @@ public sealed class HotkeyMonitor
             EndSessionLocked(SessionEndReason.Cancelled);
             _down.Clear();
             SetPoisonedLocked(AnyRequiredPhysicallyDown());
+        }
+    }
+
+    internal void OnDesktopSwitch()
+    {
+        lock (_sync)
+        {
+            Raise(DesktopInterrupted);
+            EndSessionLocked(SessionEndReason.Cancelled);
+            _down.Clear();
+            // Windows may hide held keys until the input desktop returns.
+            SetPoisonedLocked(true);
         }
     }
 
@@ -336,6 +350,11 @@ public sealed class HotkeyMonitor
     {
         lock (_sync)
         {
+            if ((_session || _poisoned) && !InputDesktopActive())
+            {
+                if (_session) OnDesktopSwitch();
+                return true;
+            }
             if (_handsFree)
             {
                 if (!ComboPhysicallyDown())
@@ -375,6 +394,7 @@ public sealed class HotkeyMonitor
 
     private void StartSessionLocked()
     {
+        if (!InputDesktopActive()) { OnDesktopSwitch(); return; }
         _session = true;
         _sessionStartedAt = Clock();
         _handsFree = false;
@@ -386,6 +406,7 @@ public sealed class HotkeyMonitor
 
     private void GoHandsFreeLocked()
     {
+        if (!InputDesktopActive()) { OnDesktopSwitch(); return; }
         _handsFree = true;
         _handsFreeReleased = false;
         Raise(SessionHandsFree, _sessionId);
@@ -394,6 +415,11 @@ public sealed class HotkeyMonitor
     private void EndSessionLocked(SessionEndReason reason)
     {
         if (!_session) return;
+        if (reason.KeepsAudio() && !InputDesktopActive())
+        {
+            Raise(DesktopInterrupted);
+            reason = SessionEndReason.Cancelled;
+        }
         _session = false;
         _handsFree = false;
         _watchdogMisses = 0;

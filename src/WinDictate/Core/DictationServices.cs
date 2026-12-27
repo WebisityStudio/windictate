@@ -44,6 +44,9 @@ public interface ISpeechToText : IDisposable
 /// <summary>Operating-system queries the controller needs.</summary>
 public interface IDictationPlatform
 {
+    /// <summary>True only if Windows confirms the app's desktop is receiving input.</summary>
+    bool IsInputDesktop();
+
     /// <summary>The window and control that have keyboard focus. Cheap and non-blocking
     /// (called on the hook thread when the hotkey is pressed).</summary>
     InsertionTarget CurrentTarget();

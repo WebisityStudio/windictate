@@ -63,6 +63,8 @@ internal sealed class WindowsTextTarget(Func<uint, IntPtr, IntPtr>? publish = nu
 /// <summary>Windows implementation of the controller's OS queries.</summary>
 internal sealed class WindowsDictationPlatform : IDictationPlatform
 {
+    public bool IsInputDesktop() => NativeMethods.IsInputDesktop();
+
     public InsertionTarget CurrentTarget() => NativeMethods.CurrentInsertionTarget();
 
     public bool ModifierKeysHeld() => NativeMethods.AnyModifierHeld();

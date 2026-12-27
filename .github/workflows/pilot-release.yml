@@ -145,11 +145,11 @@ jobs:
               if ($LASTEXITCODE -ne 0) { throw "Installer tests failed on pass $pass" }
               python -B -m tools.check_tools
               if ($LASTEXITCODE -ne 0) { throw "Tool tests failed on pass $pass" }
-              Test-Suite 'WinDictate.Tests' 454 $pass
+              Test-Suite 'WinDictate.Tests' 466 $pass
             }
-            Test-Suite 'WinDictate.UiSmoke' 45 $pass
+            Test-Suite 'WinDictate.UiSmoke' 46 $pass
             $notes = @(Get-Content -LiteralPath "$env:UI_SMOKE_OUT\notes.txt" -ErrorAction Stop)
-            foreach ($label in 'packaged-model', 'microphone-api', 'offline-transcription', 'offline-verbatim') {
+            foreach ($label in 'packaged-model', 'microphone-api', 'input-desktop', 'offline-transcription', 'offline-verbatim') {
               $entry = @($notes -like "${label}:*")
               if ($entry.Count -ne 1 -or $entry[0] -notmatch "^${label}:\s+\S") { throw "Missing or duplicate $label evidence" }
             }

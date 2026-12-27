@@ -6,7 +6,7 @@
 
 [Baseline Windows run 51935030721](https://github.com/WebisityStudio/windictate/actions/runs/51935030721) on `6fa04c2` passed 447 portable, 55 Python and 42 desktop tests. Both Defender scans ran. Use invented text in a scratch document. Confirm the clipboard contents independently before pasting after a failure. Verify that Copy last dictation returns the most recent phrase.
 
-[Windows run 51949635198](https://github.com/WebisityStudio/windictate/actions/runs/51949635198) on `647dd5a` passed ten rounds before the latest clipboard fixes. The hosted runner had no microphone. Use the full new revision supplied separately. Require fresh evidence for the new ZIP. Read [AGENTS.md](AGENTS.md) and the [workflow checks](.agents/skills/workflow/SKILL.md). Use a fresh test profile. Keep source, GitHub, existing installations and security settings unchanged.
+[Windows run 51949635198](https://github.com/WebisityStudio/windictate/actions/runs/51949635198) on `647dd5a` passed ten rounds before the latest clipboard fixes. The hosted runner had no microphone. [Run 51958647451](https://github.com/WebisityStudio/windictate/actions/runs/51958647451) verified the clipboard changes at `341911d` before the desktop and archive fixes. Use the full new revision supplied separately. Require fresh evidence for the new ZIP. Read [AGENTS.md](AGENTS.md) and the [workflow checks](.agents/skills/workflow/SKILL.md). Use a fresh test profile. Keep source, GitHub, existing installations and security settings unchanged.
 
 ## 1. Establish the source and build
 
@@ -39,7 +39,7 @@ python -B -m tools.check_tools
 Assert-ToolSuccess 'Python checks'
 ```
 
-Record actual counts, skips and the first failing assertion. Expect 454 portable and 58 Python tests, including 14 preflight and 14 ReleaseKit cases. If Windows denies symlink creation with error 1314, the test simulates link metadata for that case. Leave Developer Mode unchanged. Continue independent checks if possible. Stop on a source mismatch or failed prerequisite.
+Record actual counts, skips and the first failing assertion. Expect 466 portable and 64 Python tests, including 14 preflight and 20 ReleaseKit cases. The hosted run also requires 46 desktop tests. If Windows denies symlink creation with error 1314, the test simulates link metadata for that case. Leave Developer Mode unchanged. Continue independent checks if possible. Stop on a source mismatch or failed prerequisite.
 
 The PowerShell test uses simulated reports. For a hosted build inspect both `MALWARE-SCAN.txt` and `CI-VERIFICATION.md` from the matching run. Require confirmation of the specific control detection and zero exit codes for both the ZIP and unpacked folder. A successful workflow alone is insufficient. Scan with approved endpoint protection before running on a real PC.
 
@@ -113,6 +113,7 @@ Use invented text only. Follow the [manual test plan](pilot/docs/UAT-TEST-PLAN.m
 | Recording | Capture a spoken phrase with a real microphone in a test editor. Pause while holding the shortcut. The microphone must stop. Release the keys and require a fresh shortcut to restart. Esc discards speech. Check hands-free taps either side of the configured threshold, with a 400 ms minimum. |
 | Clipboard notices | If a paste is uncertain, check the editor first. While a recovery notice waits behind another recording, copy unrelated text. End recording and confirm the indicator no longer suggests Ctrl+V. After expiry it should offer no tray action. |
 | Copy last dictation | Insert A. Fail delivery of B and then C. Check the tray copy preserves B and C together. Copy unrelated text and deliberately choose the tray action again. It should recover C alone. Check the previous plain text returns on cleanup. |
+| Secure desktop | Follow UAT S-4 in a test account using invented speech. Cancel the Windows permission prompt. Confirm no interrupted text reaches the editor, clipboard or tray. Check that the microphone stopped and a fresh shortcut works. Record blocked if the prompt did not switch desktops. Leave security settings alone. |
 | Focus and lock | Switch between two test editors during recognition and during long typing. Lock and unlock between dictation and delivery. No automatic text should reach the second editor or a newly unlocked session. |
 | Clipboard | Test plain text, an image, rich text and a new formatted copy with the same words. Check delayed reads, a busy clipboard, recovery and expiry after two minutes. Preserve a newer copy. Record any retained transcript or formatting loss. Force failed delivery and confirm rich content survives until an explicit copy. |
 | Devices and privacy | Try a real USB input if available. Test unplugging during capture and the settings level check. If available, use a device simulator that opens and delivers no first buffer. Verify the session ends about five seconds after opening. Confirm a distinctive inserted word is absent from a fresh log event with matching time and word count. Inspect only test data. |

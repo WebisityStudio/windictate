@@ -39,7 +39,7 @@ WinDictate Restricted Pilot {{VERSION}}, commit `{{COMMIT_SHORT}}`. Each control
 | Target recorded at hotkey-down | Foreground window and focused control | Unit and Windows tests `ADictationStartedInOneWindow_IsNotInsertedIntoAnother` |
 | Verified before inserting | After a detected focus change, automatic delivery stops. The notice offers recovery when possible | Unit tests `FocusMovedToAnotherWindow_…`, `FocusMovedToAnotherField_…`; UAT F-1, F-2 |
 | Target shown while recording | The glass pill shows the application name when available. Neither style shows the window title | Windows test `ThePill_NamesTheTargetApplication`; UAT I-2 |
-| Lock, sleep, secure desktop | The session is cancelled and its audio discarded; dictations finished before a lock go to recovery instead of being typed after unlock | Unit tests `WorkstationLockedAfterADictation_…`, `KeysLost_DiscardsTheAudio_WithANotice`; UAT S-1, S-2 |
+| Lock, sleep, secure desktop | A desktop switch or failed input desktop check cancels the recording in both modes. Finished jobs wait for the normal desktop and use recovery after an interruption | Unit tests `HandsFree_DesktopSwitchDiscardsAudioEvenAfterImmediateReturn`, `DesktopInterrupted_…` and `WorkstationLockedAfterADictation_…`. UAT S-1 to S-4 include real desktop changes |
 | No blind typing during key presses | Insertion waits until no modifier key is held (then the clipboard after 4 s) | Unit tests `NothingIsInserted_WhileModifierKeysAreHeld`, `ModifiersHeldTooLong_…` |
 
 ## 5. Recording only when the user starts it

@@ -95,6 +95,14 @@ internal sealed class FakePlatform : IDictationPlatform
     private readonly ConcurrentQueue<FakeRecorder> _created = new();
 
     public volatile bool ModifiersHeld;
+    public volatile bool DesktopActive = true;
+    public volatile bool InactiveObserved;
+    public bool IsInputDesktop()
+    {
+        if (DesktopActive) return true;
+        InactiveObserved = true;
+        return false;
+    }
 
     /// <summary>Where keyboard focus is (window, focused control). Tests move it to simulate clicks.</summary>
     public InsertionTarget Target { get; set; } = new(new IntPtr(42), new IntPtr(7));

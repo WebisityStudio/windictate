@@ -19,6 +19,7 @@ public sealed class KeyboardHook : IDisposable
 {
     /// <summary>Reports the virtual-key code, down state and scan code inside the hook callback on the hook thread.</summary>
     public event Action<int, bool, int>? KeyEvent;
+    internal event Action? DesktopSwitched;
 
     private const uint WM_APP_REINSTALL = NativeMethods.WM_APP + 1;
     private const uint WM_APP_STOP = NativeMethods.WM_APP + 2;
@@ -32,6 +33,7 @@ public sealed class KeyboardHook : IDisposable
 
     // Kept alive for the life of the hook: Windows only holds a raw function pointer.
     private readonly NativeMethods.LowLevelKeyboardProc _proc;
+    private readonly NativeMethods.WinEventProc _desktopProc;
     private Thread? _thread;
     private volatile uint _threadId;
     private IntPtr _hook; // only touched on the hook thread
@@ -39,6 +41,11 @@ public sealed class KeyboardHook : IDisposable
     public KeyboardHook()
     {
         _proc = Callback;
+        _desktopProc = (_, _, _, _, _, _, _) =>
+        {
+            try { DesktopSwitched?.Invoke(); }
+            catch (Exception ex) { InBackground(() => Logger.Error("Desktop change handler failed", ex)); }
+        };
     }
 
     /// <summary>
@@ -85,10 +92,15 @@ public sealed class KeyboardHook : IDisposable
         // Create this thread's message queue before anyone can post to it.
         NativeMethods.PeekMessageW(out _, IntPtr.Zero, 0, 0, NativeMethods.PM_NOREMOVE);
 
-        _hook = SetHook();
+        // Deliver switch notifications on this message loop, including a
+        // round trip between two watchdog ticks. Unhook on the same thread.
+        IntPtr desktopHook = NativeMethods.SetWinEventHook(NativeMethods.EVENT_SYSTEM_DESKTOPSWITCH,
+            NativeMethods.EVENT_SYSTEM_DESKTOPSWITCH, IntPtr.Zero, _desktopProc, 0, 0, NativeMethods.WINEVENT_OUTOFCONTEXT);
+        if (desktopHook != IntPtr.Zero) _hook = SetHook();
         if (_hook == IntPtr.Zero)
         {
             int error = Marshal.GetLastWin32Error();
+            if (desktopHook != IntPtr.Zero) NativeMethods.UnhookWinEvent(desktopHook);
             _threadId = 0;
             started.TrySetResult(error == 0 ? -1 : error);
             return;
@@ -115,6 +127,7 @@ public sealed class KeyboardHook : IDisposable
         }
 
         _threadId = 0;
+        NativeMethods.UnhookWinEvent(desktopHook);
         if (_hook != IntPtr.Zero)
         {
             NativeMethods.UnhookWindowsHookEx(_hook);

@@ -6,6 +6,9 @@ Restricted pilot build using **NVIDIA {{MODEL_DISPLAY_NAME}}** on **Microsoft ON
 
 ### Changed in 0.3.3
 
+- Discard hands-free and held recordings on input desktop interruption. Check the active desktop independently of hotkey state and prevent queued automatic insertion across a switch.
+- Read source ZIP text incrementally during release checks. Stop with an incomplete scan if the directory, expanded contents, line length or findings exceed the inspection limits.
+
 - Track clipboard writes after Windows publishes the final text formats. Withdraw abandoned offers when a busy reader lets go and preserve the original copy on retries.
 - Warn about partial typing. Respect short hands-free recordings and handle duplicate microphone names in the settings test.
 - Handle exit requests during the first-run notice, report failed saves and preserve unreadable settings.

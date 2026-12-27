@@ -486,6 +486,84 @@ public sealed class DictationControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task DesktopInterrupted_BeforeMicrophoneWorkerStartsDoesNotOpenDevice()
+    {
+        _platform.DesktopActive = false;
+        var stop = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Controller.SessionStopRequested += id => stop.TrySetResult(id);
+        Controller.OnSessionStarted(1);
+        Assert.Equal(1, await stop.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Controller.OnSessionEnded(1, SessionEndReason.Stopped);
+        Assert.Empty(_platform.Created);
+        Assert.Empty(_speech.Started);
+    }
+
+    [Fact]
+    public async Task HandsFree_DesktopSwitchDiscardsAudioEvenAfterImmediateReturn()
+    {
+        _target.UserCopies("original");
+        var recorder = _platform.Expect("private", voiced: true);
+        var keys = new HashSet<int>();
+        var monitor = new HotkeyMonitor("Ctrl+Alt")
+        {
+            HandsFreeAllowed = true, Clock = () => 100, PhysicalKeyCheck = keys.Contains,
+            InputDesktopActive = _platform.IsInputDesktop
+        };
+        monitor.SessionStarted += Controller.OnSessionStarted;
+        monitor.SessionHandsFree += id => Controller.OnSessionHandsFree(id, monitor.ActiveHotkeyText);
+        monitor.SessionEnded += Controller.OnSessionEnded;
+        monitor.DesktopInterrupted += Controller.OnDesktopInterrupted;
+        foreach (int key in new[] { 0xA2, 0xA4 }) { monitor.OnKeyEvent(key, true); keys.Add(key); }
+        foreach (int key in new[] { 0xA4, 0xA2 }) { monitor.OnKeyEvent(key, false); keys.Remove(key); }
+        await WaitFor(() => recorder.Started, "hands-free capture");
+        // The switch notification may arrive after the normal desktop is back.
+        monitor.OnDesktopSwitch();
+        await WaitFor(() => recorder.Disposed && recorder.Result.WavBytes.All(b => b == 0), "audio erased");
+        Assert.Empty(_speech.Started);
+        Assert.Empty(_target.Delivered);
+        Assert.False(Controller.CanCopyLastDictation);
+        Assert.Equal("original", _target.Clipboard);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DesktopInterrupted_RecorderFinishingCannotSaveAudio(bool returned)
+    {
+        long id = await BeginAsync("private");
+        Controller.OnSessionHandsFree(id, "Ctrl+Alt");
+        var recorder = Assert.Single(_platform.Created);
+        if (returned) Controller.OnDesktopInterrupted();
+        else _platform.DesktopActive = false;
+        End(id, SessionEndReason.Stopped);
+        await WaitFor(() => OverlayShowed("flash:Cancelled"), "discard notice");
+        Assert.All(recorder.Result.WavBytes, b => Assert.Equal(0, b));
+        Assert.Empty(_speech.Started);
+        Assert.False(Controller.CanCopyLastDictation);
+        Assert.Empty(_target.Delivered);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DesktopInterrupted_FinishedSpeechWaitsThenGoesToRecoveryOnly(bool notification)
+    {
+        _target.UserCopies("original");
+        var speech = _speech.Hold("A");
+        await DictateAsync("A");
+        await WaitFor(() => _speech.Started.Contains("A"), "completed audio at recognizer");
+        _platform.DesktopActive = false;
+        if (notification) Controller.OnDesktopInterrupted();
+        speech.SetResult();
+        await WaitFor(() => _platform.InactiveObserved, "delivery paused");
+        Assert.Empty(_target.Delivered);
+        Assert.Equal("original", _target.Clipboard);
+        _platform.DesktopActive = true;
+        await WaitForARecoveryAsync();
+        Assert.Empty(_target.Delivered);
+    }
+
+    [Fact]
     public async Task WorkstationLockedAfterADictation_ItIsKeptOnClipboard_NotTypedAfterUnlock()
     {
         var a = _speech.Hold("A");

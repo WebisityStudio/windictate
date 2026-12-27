@@ -835,6 +835,21 @@ public class AppSmokeTests
     });
 
     [DesktopFact]
+    public void InputDesktop_WorkerAndHotkeyRespectTheWindowsSession()
+    {
+        var platform = new WindowsDictationPlatform();
+        var monitor = new HotkeyMonitor("Ctrl+Alt");
+        // The test VM is either unlocked or running the agent on a noninteractive
+        // window station. An invisible station must never permit capture.
+        bool interactive = Environment.UserInteractive;
+        Assert.Equal(interactive, platform.IsInputDesktop());
+        Assert.Equal(interactive, monitor.InputDesktopActive());
+        Ui.Note("input-desktop", interactive
+            ? "confirmed the active input desktop, no secure prompt was raised"
+            : "rejected the noninteractive window station, no secure prompt was raised");
+    }
+
+    [DesktopFact]
     public void KeyboardHook_Installs_AndItsWorkerStopsPromptly()
     {
         var hook = new KeyboardHook();

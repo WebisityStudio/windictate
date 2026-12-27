@@ -23,6 +23,12 @@ This folder turns the `restricted-pilot-parakeet` branch into the frozen submiss
 
 The official build is `.github/workflows/pilot-release.yml`. It builds on a fresh Windows virtual machine and then tests the packaged program there: smoke tests, offline transcription, a network audit, install, uninstall and reinstall, and a Defender scan.
 
+## Sanitisation limits
+
+The standalone `sanitise` command and package build share the same inspection rules. Use single-volume, non-ZIP64 source archives. Each ZIP may have up to 4,096 entries, a 2 MiB central directory and 96 MiB of expanded data including binary members. Entry names are limited to 1,024 characters. Each text member may expand to 8 MiB. The scanner checks the actual bytes read against the reserved size.
+
+Text is processed one line at a time with a 65,536-character bound, including for loose text files. The scanner limits accumulated findings to protect memory. An incomplete scan exits with an error. Review the input and run the full check again before release.
+
 ## Freezing
 
 A package is frozen once built: the tool refuses to overwrite one. Any change (code, dependency, configuration, model) means a new version number in `src/WinDictate/WinDictate.csproj`, a new commit, and a new package with new hashes.

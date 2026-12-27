@@ -104,7 +104,8 @@ public sealed class DictationController : IDisposable
     private string? _deferredNotice;  // notice that arrived during a recording
     private long? _deferredRecoverySequence;
     private long _noticeUntil;        // a notice owns the overlay until this tick count
-    private int _contextEpoch;        // bumped when the workstation locks or the system suspends
+    private int _contextEpoch;        // automatic delivery requires an uninterrupted desktop
+    private int _desktopEpoch;        // includes the interval while the recorder is stopping
     private bool _locked;
     private bool _suspended;
     private string? _lastText;        // the last dictation, memory only, for "Copy last dictation"
@@ -144,6 +145,15 @@ public sealed class DictationController : IDisposable
     public void Start() => _ = Task.Run(WarmUpModelAsync);
 
     public void UpdateSettings(AppSettings settings) => _settings = settings.Clone();
+
+    internal void OnDesktopInterrupted()
+    {
+        lock (_lock)
+        {
+            _desktopEpoch++;
+            _contextEpoch++;
+        }
+    }
 
     /// <summary>
     /// The workstation locked or disconnected (true), or is back (false). While
@@ -224,6 +234,7 @@ public sealed class DictationController : IDisposable
         {
             if (_disposed) return;
             stale = _recording; // the monitor always ends a session before the next starts
+            session.DesktopEpoch = _desktopEpoch;
             _recording = session;
             // Someone is dictating, so the system is awake and unlocked (the hotkey
             // cannot be seen on the lock screen) even if a resume or unlock event was
@@ -285,6 +296,14 @@ public sealed class DictationController : IDisposable
         IAudioCapture? recorder = null;
         try
         {
+            // The desktop can change after the key event but before this worker runs.
+            bool interrupted;
+            lock (_lock) interrupted = session.DesktopEpoch != _desktopEpoch || !_platform.IsInputDesktop();
+            if (interrupted)
+            {
+                SessionStopRequested?.Invoke(session.HotkeyId);
+                return null;
+            }
             recorder = _platform.CreateRecorder();
             recorder.LevelChanged += peak => OnLevel(session, peak);
             recorder.CaptureStarted += () => OnCaptureStarted(session);
@@ -467,7 +486,13 @@ public sealed class DictationController : IDisposable
         finally { recorder.Dispose(); }
 
         bool micLost;
-        lock (_lock) micLost = session.MicLost;
+        lock (_lock)
+        {
+            micLost = session.MicLost;
+            if (session.EndReason.KeepsAudio() &&
+                (session.DesktopEpoch != _desktopEpoch || !_platform.IsInputDesktop()))
+                session.EndReason = SessionEndReason.Cancelled;
+        }
         if (micLost)
         {
             // Unplugged or silent mid-sentence: the audio is incomplete, so it is not used.
@@ -654,7 +679,7 @@ public sealed class DictationController : IDisposable
 
             if (readiness == Readiness.ContextChanged)
             {
-                Logger.Info("Workstation locked or suspended since this dictation: keeping it on the clipboard instead of inserting");
+                Logger.Info("Desktop or session changed since this dictation: keeping it on the clipboard instead of inserting");
                 await KeepForRecoveryAsync(job).ConfigureAwait(false);
                 return;
             }
@@ -683,6 +708,11 @@ public sealed class DictationController : IDisposable
         lock (_lock)
         {
             if (_locked || _suspended) return Readiness.Away;
+            if (!_platform.IsInputDesktop())
+            {
+                if (job.Epoch == _contextEpoch) _contextEpoch++;
+                return Readiness.Away;
+            }
             if (job.Epoch != _contextEpoch) return Readiness.ContextChanged;
             if (_recording != null) return Readiness.Recording;
         }
@@ -1029,6 +1059,7 @@ public sealed class DictationController : IDisposable
         public SessionEndReason EndReason;
         public long HeldMs;
         public int Epoch;
+        public int DesktopEpoch;
         public bool MicLost;     // the microphone stopped on its own mid-recording
         public bool HandsFree;   // goes on although the hotkey was let go
         public string Hint = ""; // words shown while listening (hands-free only)

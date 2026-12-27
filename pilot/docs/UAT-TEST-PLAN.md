@@ -83,6 +83,7 @@ Tester: ______________________  Date: ____________  Laptop model and Windows bui
 | S-1 | Lock right after dictating | Dictate a long sentence, let go, press Win+L at once; unlock | The text is not typed after unlock; "Copied. Press Ctrl+V" appears | |
 | S-2 | Secure desktop while holding | Hold Ctrl+Alt and press Delete | "Cancelled"; nothing inserted after returning | |
 | S-3 | Sleep | Dictate, close the lid within a second, reopen | Nothing typed unexpectedly; dictation works afterwards | |
+| S-4 | Hands-free desktop switch | In a blank test editor start hands-free and speak invented words. Use the mouse to bring up a Windows permission prompt on the secure desktop. Cancel the prompt without approving any changes. | The microphone stops. The interrupted phrase never reaches the editor, clipboard or Copy last dictation. Recording resumes only with a fresh shortcut. Mark blocked if the prompt stays on the same desktop. | |
 | D-1 | Microphone disconnected | Hold Ctrl+Alt with a USB or Bluetooth headset, unplug or switch it off mid-sentence | Within about 2 s the pill shows "Microphone disconnected"; nothing inserted | |
 | D-2 | Docking | Choose the headset in Settings > Advanced; undock and redock | Dictation uses the headset when present and the default microphone otherwise | |
 | D-3 | No microphone | Disable all input devices, try to dictate, then re-enable a working input before continuing | "No microphone found"; WinDictate keeps running | |

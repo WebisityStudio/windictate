@@ -13,7 +13,7 @@ public class HotkeyWatchdogTests
     public async Task EndsASessionWhoseReleaseNeverArrives_OnItsOwnTimer()
     {
         var keyboard = new ConcurrentDictionary<int, byte>();
-        var monitor = new HotkeyMonitor("Ctrl+Alt") { PhysicalKeyCheck = keyboard.ContainsKey };
+        var monitor = new HotkeyMonitor("Ctrl+Alt") { PhysicalKeyCheck = keyboard.ContainsKey, InputDesktopActive = () => true };
         var ended = new TaskCompletionSource<SessionEndReason>(TaskCreationOptions.RunContinuationsAsynchronously);
         monitor.SessionEnded += (_, reason) => ended.TrySetResult(reason);
         using var watchdog = new HotkeyWatchdog(monitor, intervalMs: 20);
@@ -32,7 +32,7 @@ public class HotkeyWatchdogTests
     public async Task LeavesAHeldSessionAlone()
     {
         var keyboard = new ConcurrentDictionary<int, byte>();
-        var monitor = new HotkeyMonitor("Ctrl+Alt") { PhysicalKeyCheck = keyboard.ContainsKey };
+        var monitor = new HotkeyMonitor("Ctrl+Alt") { PhysicalKeyCheck = keyboard.ContainsKey, InputDesktopActive = () => true };
         int ends = 0;
         monitor.SessionEnded += (_, _) => Interlocked.Increment(ref ends);
 

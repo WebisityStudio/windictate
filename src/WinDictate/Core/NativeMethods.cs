@@ -41,6 +41,36 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);
 
+    // GetAsyncKeyState can return zero both on another desktop and when the
+    // shortcut is released. Ask Windows about the desktop independently.
+    private const int UOI_IO = 6;
+    public const uint EVENT_SYSTEM_DESKTOPSWITCH = 0x0020;
+    public const uint WINEVENT_OUTOFCONTEXT = 0;
+    public delegate void WinEventProc(IntPtr hook, uint eventId, IntPtr window,
+        int objectId, int childId, uint thread, uint time);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module,
+        WinEventProc callback, uint process, uint thread, uint flags);
+
+    [DllImport("user32.dll")]
+    public static extern bool UnhookWinEvent(IntPtr hook);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetThreadDesktop(uint thread);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern bool GetUserObjectInformationW(IntPtr handle, int index,
+        out int value, uint length, out uint needed);
+
+    internal static bool IsInputDesktop()
+    {
+        // Borrow the calling thread's desktop. Never open the secure desktop.
+        IntPtr desktop = GetThreadDesktop(GetCurrentThreadId());
+        return desktop != IntPtr.Zero &&
+            GetUserObjectInformationW(desktop, UOI_IO, out int active, sizeof(int), out _) && active != 0;
+    }
+
     // ----- Message loops for the keyboard hook and the clipboard owner -----
 
     public const uint WM_APP = 0x8000;
