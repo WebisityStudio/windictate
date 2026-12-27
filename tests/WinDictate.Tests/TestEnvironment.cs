@@ -1,7 +1,13 @@
 using System.Runtime.CompilerServices;
 using WinDictate.Core;
+using Xunit;
 
 namespace WinDictate.Tests;
+
+// The override is process-wide. Even unrelated hotkey tests can write to
+// the log while a settings test is removing its temporary directory.
+[CollectionDefinition("DataDir", DisableParallelization = true)]
+public sealed class DataDirCollection { }
 
 /// <summary>
 /// Points the app's data folder (settings, log, models) at a throwaway temp
