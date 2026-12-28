@@ -1,0 +1,52 @@
+2026-12-27 15:27:29 [INFO ] WinDictate Restricted Pilot 0.3.3 (commit 380646afc446) starting on Microsoft Windows NT 10.0.26300.0, 12 logical processors
+2026-12-27 15:27:39 [INFO ] WinDictate Restricted Pilot 0.3.3 (commit 380646afc446) starting on Microsoft Windows NT 10.0.26300.0, 12 logical processors
+2026-12-27 15:27:51 [INFO ] Exit requested (--exit)
+2026-12-27 15:27:51 [INFO ] Shutting down
+2026-12-27 15:27:51 [INFO ] Pilot notice not acknowledged; exiting
+2026-12-27 15:27:52 [INFO ] WinDictate Restricted Pilot 0.3.3 (commit 380646afc446) starting on Microsoft Windows NT 10.0.26300.0, 12 logical processors
+2026-12-27 15:27:59 [INFO ] WinDictate Restricted Pilot 0.3.3 (commit 380646afc446) starting on Microsoft Windows NT 10.0.26300.0, 12 logical processors
+2026-12-27 15:27:59 [INFO ] Pilot notice not acknowledged; exiting
+2026-12-27 15:27:59 [INFO ] Shutting down
+2026-12-27 15:28:06 [INFO ] WinDictate Restricted Pilot 0.3.3 (commit 380646afc446) starting on Microsoft Windows NT 10.0.26300.0, 12 logical processors
+2026-12-27 15:28:11 [INFO ] WinDictate Restricted Pilot 0.3.3 (commit 380646afc446) starting on Microsoft Windows NT 10.0.26300.0, 12 logical processors
+2026-12-27 15:28:12 [INFO ] Pilot notice version 1 acknowledged
+2026-12-27 15:28:12 [INFO ] Ready. Hotkey = Ctrl+Alt, hook installed
+2026-12-27 15:28:16 [INFO ] Loaded model parakeet-tdt-0.6b-v2 (4 files, encoder SHA-256 3e0581fda6ab…, 6 threads, verified)
+2026-12-27 15:29:21 [INFO ] Exit requested (--exit)
+2026-12-27 15:29:21 [INFO ] Shutting down
+2026-12-27 15:29:22 [INFO ] WinDictate Restricted Pilot 0.3.3 (commit 380646afc446) starting on Microsoft Windows NT 10.0.26300.0, 12 logical processors
+2026-12-27 15:29:22 [INFO ] Ready. Hotkey = Ctrl+Alt, hook installed
+2026-12-27 15:29:25 [INFO ] Loaded model parakeet-tdt-0.6b-v2 (4 files, encoder SHA-256 3e0581fda6ab…, 6 threads, verified)
+2026-12-27 15:29:27 [INFO ] Exit requested (--exit)
+2026-12-27 15:29:27 [INFO ] Shutting down
+2026-12-27 15:29:27 [INFO ] WinDictate Restricted Pilot 0.3.3 (commit 380646afc446) starting on Microsoft Windows NT 10.0.26300.0, 12 logical processors
+2026-12-27 15:29:28 [INFO ] Ready. Hotkey = Ctrl+Alt, hook installed
+2026-12-27 15:29:31 [INFO ] Loaded model parakeet-tdt-0.6b-v2 (4 files, encoder SHA-256 3e0581fda6ab…, 6 threads, verified)
+2026-12-27 15:29:32 [INFO ] Exit requested (--exit)
+2026-12-27 15:29:32 [INFO ] Shutting down
+2026-12-27 15:29:33 [INFO ] WinDictate Restricted Pilot 0.3.3 (commit 380646afc446) starting on Microsoft Windows NT 10.0.26300.0, 12 logical processors
+2026-12-27 15:29:34 [INFO ] Ready. Hotkey = Ctrl+Alt, hook installed
+2026-12-27 15:29:37 [INFO ] Loaded model parakeet-tdt-0.6b-v2 (4 files, encoder SHA-256 3e0581fda6ab…, 6 threads, verified)
+2026-12-27 15:29:58 [INFO ] WinDictate Restricted Pilot 0.3.3 (commit 380646afc446) starting on Microsoft Windows NT 10.0.26300.0, 12 logical processors
+2026-12-27 15:29:59 [ERROR] Speech model check failed: Missing (encoder-model.int8.onnx)
+2026-12-27 15:29:59 [INFO ] Ready. Hotkey = Ctrl+Alt, hook installed
+2026-12-27 15:29:59 [INFO ] Shutting down
+2026-12-27 15:30:10 [INFO ] WinDictate Restricted Pilot 0.3.3 (commit 380646afc446) starting on Microsoft Windows NT 10.0.26300.0, 12 logical processors
+2026-12-27 15:30:10 [INFO ] Ready. Hotkey = Ctrl+Alt, hook installed
+2026-12-27 15:30:12 [ERROR] Speech model check failed: WrongHash (encoder-model.int8.onnx)
+2026-12-27 15:30:12 [INFO ] Shutting down
+2026-12-27 15:30:12 [INFO ] WinDictate Restricted Pilot 0.3.3 (commit 380646afc446) starting on Microsoft Windows NT 10.0.26300.0, 12 logical processors
+2026-12-27 15:30:13 [INFO ] Ready. Hotkey = Ctrl+Alt, hook installed
+2026-12-27 15:30:16 [INFO ] Loaded model parakeet-tdt-0.6b-v2 (4 files, encoder SHA-256 3e0581fda6ab…, 6 threads, verified)
+2026-12-27 15:31:10 [INFO ] WinDictate Restricted Pilot 0.3.3 (commit 380646afc446) starting on Microsoft Windows NT 10.0.26300.0, 12 logical processors
+2026-12-27 15:31:11 [INFO ] Ready. Hotkey = Ctrl+Alt, hook installed
+2026-12-27 15:31:14 [INFO ] Loaded model parakeet-tdt-0.6b-v2 (4 files, encoder SHA-256 3e0581fda6ab…, 6 threads, verified)
+2026-12-27 15:41:58 [INFO ] Settings updated. Hotkey = Ctrl+Alt, insert = paste, indicator = pill, hands-free = off
+2026-12-27 15:42:26 [INFO ] Settings updated. Hotkey = Ctrl+Alt, insert = paste, indicator = pill, hands-free = on
+2026-12-27 15:43:00 [INFO ] Settings updated. Hotkey = Ctrl+Alt, insert = paste, indicator = pill, hands-free = off
+2026-12-27 15:44:53 [INFO ] Shutting down
+2026-12-27 15:45:18 [INFO ] Shutting down
+2026-12-27 15:45:19 [INFO ] WinDictate Restricted Pilot 0.3.3 (commit 380646afc446) starting on Microsoft Windows NT 10.0.26300.0, 12 logical processors
+2026-12-27 15:45:19 [INFO ] Ready. Hotkey = Ctrl+Alt, hook installed
+2026-12-27 15:45:23 [INFO ] Loaded model parakeet-tdt-0.6b-v2 (4 files, encoder SHA-256 3e0581fda6ab…, 6 threads, verified)
+2026-12-27 15:53:49 [INFO ] Dictated 2.2s of audio into 3 words
