@@ -41,6 +41,32 @@ public sealed class DictationReadinessTests
     }
 
     [Fact]
+    public void Startup_RequiresTheWorkingShortcutAndVerifiedModelInEitherOrder()
+    {
+        var initial = new DictationReadiness(null, ShortcutWorks: false);
+        var hookFirst = initial with { ShortcutWorks = true };
+        var modelFirst = initial with { Model = ModelCheck.Ok };
+        Assert.False(initial.CanDictate);
+        Assert.False(hookFirst.CanDictate);
+        Assert.False(modelFirst.CanDictate);
+        Assert.True((hookFirst with { Model = ModelCheck.Ok }).CanDictate);
+        Assert.True((modelFirst with { ShortcutWorks = true }).CanDictate);
+    }
+
+    [Fact]
+    public void Startup_DoesNotClaimReadinessAfterFailureOrWhilePaused()
+    {
+        foreach (var state in new[] { new DictationReadiness(ModelCheck.Missing),
+            new DictationReadiness(ModelCheck.WrongHash), new DictationReadiness(null, ModelLoadFailed: true),
+            new DictationReadiness(ModelCheck.Ok, Enabled: false), new DictationReadiness(ModelCheck.Ok, ModelLoadFailed: true) })
+        {
+            Assert.False(state.CanDictate);
+            Assert.NotEqual("Ready", state.TrayText("Ready"));
+            Assert.False(state.SettingsLine.AllGood);
+        }
+    }
+
+    [Fact]
     public void AFailedCheck_IsNeverReady()
     {
         var state = new DictationReadiness(ModelCheck.WrongHash);

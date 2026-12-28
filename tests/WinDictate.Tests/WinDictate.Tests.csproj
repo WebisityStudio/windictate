@@ -18,6 +18,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\WinDictate\Core\AppSettings.cs" Link="Linked\AppSettings.cs" />
     <Compile Include="..\..\src\WinDictate\Core\WaveInDevice.cs" Link="Linked\WaveInDevice.cs" />
+    <Compile Include="..\..\src\WinDictate\Core\AudioEndpoint.cs" Link="Linked\AudioEndpoint.cs" />
     <Compile Include="..\..\src\WinDictate\Core\AudioRecorder.cs" Link="Linked\AudioRecorder.cs" />
     <Compile Include="..\..\src\WinDictate\Core\BuildInfo.cs" Link="Linked\BuildInfo.cs" />
     <Compile Include="..\..\src\WinDictate\Core\PilotModel.cs" Link="Linked\PilotModel.cs" />

@@ -25,7 +25,18 @@ public static class MicrophoneSelector
             for (int i = 0; i < currentDevices.Count; i++)
                 if (SameName(currentDevices[i], savedName))
                     return i;
-            return SystemDefault; // the chosen microphone is not connected right now
+            // Earlier builds saved the WinMM name. Only a completely filled
+            // 31-character buffer can be a shortened version of a longer name.
+            if (IsValid(savedIndex, currentDevices) && IsExtension(savedName, currentDevices[savedIndex]))
+                return savedIndex;
+            int candidate = SystemDefault;
+            for (int i = 0; i < currentDevices.Count; i++)
+            {
+                if (!IsExtension(savedName, currentDevices[i])) continue;
+                if (candidate != SystemDefault) return SystemDefault;
+                candidate = i;
+            }
+            return candidate;
         }
 
         // Settings written before names were stored: keep the old index-only behaviour.
@@ -34,7 +45,14 @@ public static class MicrophoneSelector
 
     /// <summary>True when a name is saved but no current device has it.</summary>
     public static bool IsMissing(string? savedName, IReadOnlyList<string> currentDevices) =>
-        !string.IsNullOrWhiteSpace(savedName) && !currentDevices.Any(d => SameName(d, savedName));
+        !string.IsNullOrWhiteSpace(savedName) &&
+        !currentDevices.Any(d => SameName(d, savedName) || IsExtension(savedName, d));
+
+    internal const int ProductNameLimit = 31;
+
+    internal static bool IsExtension(string productName, string fullName) =>
+        productName.Length == ProductNameLimit && fullName.Length > ProductNameLimit &&
+        fullName.StartsWith(productName, StringComparison.OrdinalIgnoreCase);
 
     internal static bool MatchesSelection(string name, int index, IReadOnlyList<string> devices,
         IReadOnlyList<string>? originalDevices = null)

@@ -27,6 +27,7 @@ There is no server component and no network path. Everything runs in one per-use
 | Speech engine | Microsoft ONNX Runtime {{ONNXRUNTIME_VERSION}} (`Microsoft.ML.OnnxRuntime`, native `onnxruntime.dll` and `onnxruntime_providers_shared.dll`, CPU, telemetry disabled) | Speech-to-text on the CPU |
 | Speech model | {{MODEL_DISPLAY_NAME}} (`{{MODEL_FILE_COUNT}}` files in `models/`, INT8 ONNX format) | Fixed model bundle, every file verified by SHA-256 before loading |
 | Audio capture | Windows waveIn API (`winmm.dll`, part of Windows), called directly | Microphone input |
+| Microphone labels | Windows Core Audio endpoint properties | Expand a 31-character waveIn name using the endpoint ID for that input. Keep the original label if the lookup fails or the name no longer matches. |
 | .NET runtime | Self-contained, bundled | No separate .NET installation needed |
 | C/C++ runtime | Microsoft Visual C++ 2015-2022 (x64), installed separately | Needed by the native speech engine |
 
@@ -34,7 +35,7 @@ Full inventory with versions, licences and files: `04-Compliance/COMPONENT-INVEN
 
 ## Process flow
 
-1. **Start-up.** Single-instance check; processor (AVX, AVX2, FMA) and Visual C++ runtime check; settings load; first-run pilot notice. The keyboard hook is installed on a dedicated thread, and the tray icon appears. In the background, the model file's size and SHA-256 are checked against values compiled into the program, and the model is loaded. A failed check stops the program with an explanation.
+1. **Start-up.** WinDictate checks the running instance, processor and runtime, loads the settings and shows the first-run pilot notice if required. A dedicated thread installs the keyboard hook. The model loads in the background after size and SHA-256 verification. The log records hook installation and model loading separately. It reports Ready once both succeed and dictation is enabled. A failed model check stops the program with an explanation.
 2. **Hotkey down.** The hook sees Ctrl and Alt held (other keys are not recorded or logged). A session starts: the target window and focused control are noted, and the microphone opens on a worker thread.
 3. **Recording.** Audio buffers (30 ms) are appended to a memory stream. The indicator appears once audio is flowing. After the device opens, a timer checks every 500 ms for a missing first buffer (5 seconds) or a gap between buffers (2 seconds). Either timeout ends the session and discards its audio. Windows desktop switch notifications and an independent input desktop check on the 100 ms watchdog protect both recording modes. WinDictate checks the desktop again before retaining audio and before automatic insertion. The watchdog also detects missed key releases. Lock, sleep, a lost microphone or the 5-minute limit end it too.
 4. **Hotkey up.** The microphone is stopped and closed. With the optional hands-free setting, letting go before the greater of 400 ms and the quick-tap setting keeps recording instead, and the next press of the shortcut stops it. A hold must reach the configured threshold (500 ms by default). A latched hands-free session bypasses that hold check. Both modes require at least 300 ms of captured audio and a positive voice check. WinDictate discards cancelled, short and silent recordings and wipes their buffers.

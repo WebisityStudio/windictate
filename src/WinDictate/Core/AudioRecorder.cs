@@ -39,10 +39,14 @@ public sealed class AudioRecorder : IAudioCapture
     /// </summary>
     public static int ResolveDevice(AppSettings settings)
     {
+        if (settings.MicDeviceIndex == MicrophoneSelector.SystemDefault &&
+            string.IsNullOrWhiteSpace(settings.MicDeviceName))
+            return MicrophoneSelector.SystemDefault;
         var devices = DeviceNames();
-        if (MicrophoneSelector.IsMissing(settings.MicDeviceName, devices))
-            Logger.Warn("Chosen microphone is not connected, recording from the system default");
-        return MicrophoneSelector.Resolve(settings.MicDeviceName, settings.MicDeviceIndex, devices);
+        int selected = MicrophoneSelector.Resolve(settings.MicDeviceName, settings.MicDeviceIndex, devices);
+        if (selected == MicrophoneSelector.SystemDefault && !string.IsNullOrWhiteSpace(settings.MicDeviceName))
+            Logger.Warn("Chosen microphone is unavailable or ambiguous, recording from the system default");
+        return selected;
     }
 
     public void Start(int deviceIndex)

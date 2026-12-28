@@ -63,7 +63,7 @@ Right-click the microphone icon next to the clock:
 | Enabled | Untick to pause. This stops the microphone and can still process speech already recorded. Use **Esc** to discard it instead. Release the keys before starting again after you resume |
 | Copy last dictation | Puts your last dictation on the clipboard (available for 2 minutes) |
 | Settings… | Indicator style, microphone, typing or pasting, custom words |
-| About… | Version, build and privacy details; the pilot notice |
+| About… | Version, build, privacy details, pilot notice and the built-in readers for Licence and Third-party notices |
 | Open log | The event log, for support (it never contains what you said) |
 | Exit | Stops WinDictate completely |
 
@@ -71,7 +71,7 @@ Right-click the microphone icon next to the clock:
 
 - **Indicator**: *Glass pill* (default: shows the target app's name) or *Edge glow* (the top edge of the taskbar lights up; no words). **Preview** shows it.
 - **Space after each dictation**: on by default so sentences do not run together.
-- **Microphone**: **Test** shows a moving bar when it hears you; nothing is recorded. Choose a specific microphone under Advanced.
+- **Microphone** shows a moving bar when you choose **Test** and speak. The test keeps no audio. Under Advanced, choose a microphone and hover over the selection to read its full name. If Windows only supplies a short name, use the device number and the level test to distinguish similar entries. If an older choice says “choose again”, select the correct input and save. WinDictate uses the system default until you choose.
 - **Advanced**: shortcut keys (if Ctrl+Alt clashes with another program), hands-free, quick taps, pasting or typing, microphone, custom words.
 - **Privacy (fixed in this pilot)**. No dictation history or network access. WinDictate tries to restore plain text after pasting. If typing fails, pictures, files and formatting stay on the clipboard. Choosing **Copy last dictation** replaces them.
 

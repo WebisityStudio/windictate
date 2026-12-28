@@ -9,6 +9,45 @@ public class MicrophoneSelectorTests
     private const string Headset = "Headset (Jabra Evolve2 65)";
     private const string DockMic = "Microphone (USB Audio Device)";
 
+    private const string SharedPrefix = "Microphone (Steam Streaming Mic";
+
+    [Fact]
+    public void LongLabel_UsesTheSpecificWaveIndexWithoutMixingUpSimilarNames()
+    {
+        string[] inputs = [SharedPrefix + "rophone A)", SharedPrefix + "rophone B)"];
+        Assert.Equal(inputs[1], WaveInDevice.DisplayName(1, SharedPrefix, i => inputs[i]));
+        Assert.Equal(inputs[0], WaveInDevice.DisplayName(0, SharedPrefix, i => inputs[i]));
+    }
+
+    [Fact]
+    public void LongLabel_PreservesShortNamesAndSurvivesEndpointLossOrReordering()
+    {
+        Assert.Equal(Laptop, WaveInDevice.DisplayName(0, Laptop, _ => throw new Exception()));
+        Assert.Equal(SharedPrefix, WaveInDevice.DisplayName(1, SharedPrefix, _ => null));
+        Assert.Equal(SharedPrefix, WaveInDevice.DisplayName(1, SharedPrefix, _ => "A different microphone"));
+    }
+
+    [Fact]
+    public void Upgrade_ResolvesSavedShortNameAtItsIndexThenTracksTheFullName()
+    {
+        string left = SharedPrefix + "rophone A)";
+        string right = SharedPrefix + "rophone B)";
+        Assert.False(MicrophoneSelector.IsMissing(SharedPrefix, [left, right]));
+        Assert.Equal(1, MicrophoneSelector.Resolve(SharedPrefix, 1, [left, right]));
+        Assert.Equal(0, MicrophoneSelector.Resolve(right, 1, [right, left]));
+        Assert.True(MicrophoneSelector.IsMissing(right, [left]));
+        Assert.False(MicrophoneSelector.MatchesSelection(right, 1, [right, left], [left, right]));
+    }
+
+    [Fact]
+    public void Upgrade_RejectsAmbiguousMovedAndPartialNameMatches()
+    {
+        string[] inputs = [Laptop, SharedPrefix + "rophone A)", SharedPrefix + "rophone B)"];
+        Assert.Equal(MicrophoneSelector.SystemDefault, MicrophoneSelector.Resolve(SharedPrefix, 0, inputs));
+        Assert.Equal(1, MicrophoneSelector.Resolve(SharedPrefix, 0, inputs[..2]));
+        Assert.True(MicrophoneSelector.IsMissing("Microphone (Steam", inputs));
+    }
+
     [Fact]
     public void SettingsTest_RequiresSameNameAtSelectedIndex()
     {

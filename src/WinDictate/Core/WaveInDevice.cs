@@ -51,9 +51,18 @@ internal sealed class WaveInDevice : IDisposable
         {
             // A device that went away in between keeps its place, so the other indexes stay right.
             uint result = waveInGetDevCapsW(i, out WAVEINCAPSW caps, (uint)Marshal.SizeOf<WAVEINCAPSW>());
-            names.Add(result == 0 ? caps.szPname ?? "" : "");
+            names.Add(result == 0 ? DisplayName(i, caps.szPname ?? "", AudioEndpoint.FriendlyName) : "");
         }
         return names;
+    }
+
+    internal static string DisplayName(uint index, string productName, Func<uint, string?> lookup)
+    {
+        if (productName.Length != MicrophoneSelector.ProductNameLimit) return productName;
+        string? fullName = lookup(index);
+        // A device may have changed between the two Windows calls.
+        return fullName != null && MicrophoneSelector.IsExtension(productName, fullName)
+            ? fullName : productName;
     }
 
     /// <summary>Opens the device (-1: the Windows default) and starts capturing 16-bit mono PCM.</summary>

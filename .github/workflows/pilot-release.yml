@@ -145,11 +145,11 @@ jobs:
               if ($LASTEXITCODE -ne 0) { throw "Installer tests failed on pass $pass" }
               python -B -m tools.check_tools
               if ($LASTEXITCODE -ne 0) { throw "Tool tests failed on pass $pass" }
-              Test-Suite 'WinDictate.Tests' 466 $pass
+              Test-Suite 'WinDictate.Tests' 472 $pass
             }
-            Test-Suite 'WinDictate.UiSmoke' 46 $pass
+            Test-Suite 'WinDictate.UiSmoke' 48 $pass
             $notes = @(Get-Content -LiteralPath "$env:UI_SMOKE_OUT\notes.txt" -ErrorAction Stop)
-            foreach ($label in 'packaged-model', 'microphone-api', 'input-desktop', 'offline-transcription', 'offline-verbatim') {
+            foreach ($label in 'packaged-model', 'microphone-api', 'microphone-labels', 'licence-reader', 'input-desktop', 'offline-transcription', 'offline-verbatim') {
               $entry = @($notes -like "${label}:*")
               if ($entry.Count -ne 1 -or $entry[0] -notmatch "^${label}:\s+\S") { throw "Missing or duplicate $label evidence" }
             }
@@ -172,8 +172,7 @@ jobs:
           function Test-LogHas([string] $pattern) {
             try { (Test-Path -LiteralPath $log) -and [bool](Select-String -LiteralPath $log -Pattern $pattern -Quiet) } catch { $false }
           }
-          # Started completely: the model is verified and loaded, and the program logged
-          # "Ready." (which comes after it starts listening for --exit).
+          # Check the exact order in the completed startup log after exit.
           function Test-Started { (Test-LogHas '\[INFO \] Ready\. ') -and (Test-LogHas 'Loaded model .* verified') }
           if (Test-Path -LiteralPath $data) { Remove-Item -LiteralPath $data -Recurse -Force }
           New-Item -ItemType Directory -Force $data | Out-Null
@@ -221,6 +220,13 @@ jobs:
           if ($suspect.Count -gt 0) { throw "Audio, history or WinDictate files appeared in TEMP: $($suspect -join ', ')" }
           $fence = '```'
           $logText = (Get-Content -LiteralPath $log) -join "`n"
+          $ready = [regex]::Matches($logText, '\[INFO \] Ready\. Hotkey = ')
+          $hook = $logText.IndexOf('Keyboard hook installed. Hotkey = ')
+          $model = [regex]::Match($logText, 'Loaded model .* verified\)')
+          if ($ready.Count -ne 1 -or $hook -lt 0 -or -not $model.Success -or
+              $ready[0].Index -le $hook -or $ready[0].Index -le $model.Index) {
+            throw 'Expected one Ready message after both keyboard hook installation and verified model loading'
+          }
           $summary = @(
             '## Network audit', '',
             '- WinDictate.exe started, verified and loaded the model, idled 15 s and exited on --exit (exit code 0).',

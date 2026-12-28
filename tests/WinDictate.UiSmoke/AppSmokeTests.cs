@@ -295,6 +295,68 @@ public class AppSmokeTests
         }
     });
 
+    [DesktopFact]
+    public void Settings_PreservesFullMicrophoneNameAndSelectionAcrossUpgrade() => Ui.Run(() =>
+    {
+        const string oldName = "Microphone (Steam Streaming Mic";
+        string[] devices = [oldName + "rophone A)", oldName + "rophone B)"];
+        var saved = new AppSettings { MicDeviceName = oldName, MicDeviceIndex = 1 };
+        var window = new SettingsWindow(saved, ModelCheck.Ok, () => devices);
+        AppSettings? result = null;
+        window.Saved += settings => result = settings;
+        try
+        {
+            window.Show();
+            window.AdvancedToggle.IsChecked = true;
+            Ui.Pump(200);
+            Assert.Equal("1: " + devices[1], window.MicBox.SelectedItem);
+            Assert.Equal(devices[1], window.MicRow.Tag);
+            window.MicBox.SelectedIndex = 1;
+            Ui.Pump(100);
+            Assert.Equal("0: " + devices[0], window.MicBox.ToolTip);
+            Assert.Equal(devices[0], window.MicRow.Tag);
+            window.SaveButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert.NotNull(result);
+            Assert.Equal(0, result.MicDeviceIndex);
+            Assert.Equal(devices[0], result.MicDeviceName);
+            Assert.Equal(1, MicrophoneSelector.Resolve(result.MicDeviceName, result.MicDeviceIndex,
+                [devices[1], devices[0]]));
+            Ui.Note("microphone-labels", "two simulated long names, saved selection and changed device order verified");
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    });
+
+    [DesktopFact]
+    public void About_OpensBothCompleteDocumentsInTheApp() => Ui.Run(() =>
+    {
+        var about = new AboutWindow(ModelCheck.Ok);
+        try
+        {
+            about.Show();
+            void CheckDocument(System.Windows.Controls.Button button, string file, string heading)
+            {
+                button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Ui.Pump(200);
+                var viewer = Assert.Single(about.OwnedWindows.OfType<LicenceWindow>());
+                Assert.True(viewer.IsVisible);
+                Assert.Equal(heading, viewer.Heading.Text);
+                Assert.True(viewer.DocumentText.IsReadOnly);
+                Assert.Equal(ScrollBarVisibility.Auto, viewer.DocumentText.VerticalScrollBarVisibility);
+                var original = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, file));
+                Assert.NotEmpty(original);
+                Assert.Equal(original.ReplaceLineEndings(), viewer.DocumentText.Text.ReplaceLineEndings());
+            }
+            CheckDocument(about.LicenceButton, "LICENSE.txt", "Licence");
+            CheckDocument(about.NoticesButton, "THIRD-PARTY-NOTICES.txt", "Third-party notices");
+            var last = Assert.Single(about.OwnedWindows.OfType<LicenceWindow>());
+            last.CloseButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert.False(last.IsVisible);
+            Assert.True(about.IsVisible);
+            Ui.Note("licence-reader", "both bundled texts opened in full inside WinDictate");
+        }
+        finally { about.Close(); }
+    });
+
     /// <summary>The first-run notice, word for word, and About with the build details, light and dark.</summary>
     [DesktopTheory]
     [InlineData("light")]
@@ -391,6 +453,7 @@ public class AppSmokeTests
     [DesktopFact]
     public void MicrophoneCapture_UsesWindowsOwnApi()
     {
+        Assert.Null(AudioEndpoint.FriendlyName(9999)); // No such input, including on a silent VM.
         IReadOnlyList<string> names = WaveInDevice.Names();
         Assert.All(names, n => Assert.False(string.IsNullOrWhiteSpace(n)));
         if (names.Count > 0) Assert.Equal(0u, WaveInDevice.QueryFormat(MicrophoneSelector.SystemDefault, SpeechGate.SampleRate));

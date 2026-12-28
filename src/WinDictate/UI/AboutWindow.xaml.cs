@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.IO;
 using System.Windows;
 using WinDictate.Core;
 
@@ -26,8 +24,8 @@ public partial class AboutWindow : Window
         UpdateDetails(new DictationReadiness(modelState), hotkey);
 
         NoticeButton.Click += (_, _) => PilotNoticeWindow.ShowForReading(_hotkey, this);
-        LicenceButton.Click += (_, _) => OpenBesideProgram("LICENSE.txt");
-        NoticesButton.Click += (_, _) => OpenBesideProgram("THIRD-PARTY-NOTICES.txt");
+        LicenceButton.Click += (_, _) => ShowLicence("Licence", "LICENSE.txt");
+        NoticesButton.Click += (_, _) => ShowLicence("Third-party notices", "THIRD-PARTY-NOTICES.txt");
         CopyButton.Click += (_, _) => CopyDetails();
         CloseButton.Click += (_, _) => Close();
         SourceInitialized += (_, _) => WindowBackdrop.TryUseGlass(this);
@@ -81,21 +79,9 @@ public partial class AboutWindow : Window
         catch (Exception ex) { Logger.Warn($"Could not copy the About details: {ex.GetType().Name}"); }
     }
 
-    private static void OpenBesideProgram(string fileName)
+    private void ShowLicence(string heading, string fileName)
     {
-        string path = Path.Combine(AppContext.BaseDirectory, fileName);
-        try
-        {
-            if (!File.Exists(path))
-            {
-                Logger.Warn($"{fileName} is missing from the program folder");
-                return;
-            }
-            Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            Logger.Warn($"Could not open {fileName}: {ex.GetType().Name}");
-        }
+        OwnedWindows.OfType<LicenceWindow>().SingleOrDefault()?.Close();
+        new LicenceWindow(heading, fileName) { Owner = this, ThemeMode = ThemeMode }.Show();
     }
 }

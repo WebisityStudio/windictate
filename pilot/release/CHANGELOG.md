@@ -6,6 +6,10 @@ Restricted pilot build using **NVIDIA {{MODEL_DISPLAY_NAME}}** on **Microsoft ON
 
 ### Changed in 0.3.3
 
+- Open Licence and Third-party notices in a scrollable, read-only window inside WinDictate.
+- Report startup readiness only after both the shortcut and the verified speech model are available.
+- Expand long microphone names using Windows audio endpoint information where available. Match saved short names from earlier pilot builds and ask for a new selection when a moved device is ambiguous.
+
 - Discard hands-free and held recordings on input desktop interruption. Check the active desktop independently of hotkey state and prevent queued automatic insertion across a switch.
 - Read source ZIP text incrementally during release checks. Stop with an incomplete scan if the directory, expanded contents, line length or findings exceed the inspection limits.
 

@@ -36,6 +36,9 @@ public partial class SettingsWindow : Window
     public event Action<AppSettings>? Saved;
 
     public SettingsWindow(AppSettings settings, ModelCheck? modelState = null)
+        : this(settings, modelState, AudioRecorder.DeviceNames) { }
+
+    internal SettingsWindow(AppSettings settings, ModelCheck? modelState, Func<IReadOnlyList<string>> microphones)
     {
         InitializeComponent();
         _settings = settings;
@@ -43,7 +46,7 @@ public partial class SettingsWindow : Window
         VersionText.Text = $"{BuildInfo.Product} {BuildInfo.Version}";
 
         LoadInto();
-        PopulateMics();
+        PopulateMics(microphones);
         MicRow.Tag = MicLine();
         UpdateReadiness(new DictationReadiness(modelState));
         if (_settings.SaveBlocked)
@@ -148,23 +151,25 @@ public partial class SettingsWindow : Window
 
     // ----- Microphone -----
 
-    private void PopulateMics()
+    private void PopulateMics(Func<IReadOnlyList<string>> microphones)
     {
         MicBox.Items.Add("System default");
-        try { _micNames.AddRange(AudioRecorder.DeviceNames()); }
+        try { _micNames.AddRange(microphones()); }
         catch (Exception ex) { Logger.Warn("Could not list microphones: " + ex.Message); }
         for (int i = 0; i < _micNames.Count; i++)
             MicBox.Items.Add($"{i}: {_micNames[i]}");
 
-        if (MicrophoneSelector.IsMissing(_settings.MicDeviceName, _micNames))
+        int idx = MicrophoneSelector.Resolve(_settings.MicDeviceName, _settings.MicDeviceIndex, _micNames);
+        if (idx == MicrophoneSelector.SystemDefault && !string.IsNullOrWhiteSpace(_settings.MicDeviceName))
         {
             // Keep the choice while the device is unplugged, so saving other
             // settings does not quietly switch it to the system default.
-            _missingMicItem = MicBox.Items.Add($"{_settings.MicDeviceName} (not connected)");
+            var reason = MicrophoneSelector.IsMissing(_settings.MicDeviceName, _micNames)
+                ? "not connected" : "choose again";
+            _missingMicItem = MicBox.Items.Add($"{_settings.MicDeviceName} ({reason})");
             MicBox.SelectedIndex = _missingMicItem;
             return;
         }
-        int idx = MicrophoneSelector.Resolve(_settings.MicDeviceName, _settings.MicDeviceIndex, _micNames);
         MicBox.SelectedIndex = idx >= 0 ? idx + 1 : 0;
     }
 
@@ -173,7 +178,7 @@ public partial class SettingsWindow : Window
     {
         int item = MicBox.SelectedIndex;
         if (_missingMicItem >= 0 && item == _missingMicItem)
-            return $"{_settings.MicDeviceName} is not connected: using the system default";
+            return $"{MicBox.SelectedItem}. Using the system default";
         return item > 0 && item - 1 < _micNames.Count ? _micNames[item - 1] : "System default";
     }
 
@@ -216,7 +221,7 @@ public partial class SettingsWindow : Window
         int item = MicBox.SelectedIndex;
         if (_missingMicItem >= 0 && item == _missingMicItem)
         {
-            MicRow.Tag = "That microphone is not connected. Pick another under Advanced";
+            MicRow.Tag = "Choose an available microphone under Advanced";
             return;
         }
         int device = item > 0 && item - 1 < _micNames.Count ? item - 1 : MicrophoneSelector.SystemDefault;

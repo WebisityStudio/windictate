@@ -9,19 +9,21 @@ internal readonly record struct SettingsStatus(bool AllGood, string Text);
 internal readonly record struct DictationReadiness(
     ModelCheck? Model, bool ShortcutWorks = true, bool Enabled = true, bool ModelLoadFailed = false)
 {
+    public bool CanDictate => Model == ModelCheck.Ok && !ModelLoadFailed && ShortcutWorks && Enabled;
+
     public SettingsStatus SettingsLine => this switch
     {
         { ShortcutWorks: false } => new(false, "Shortcut unavailable. Dictation cannot start."),
         { Enabled: false } => new(false, "Paused. Enable dictation in the tray menu."),
-        { Model: null, ModelLoadFailed: true } => new(false, "Speech model could not load. Check the log."),
+        { ModelLoadFailed: true } => new(false, "Speech model could not load. Check the log."),
         _ => SettingsLogic.StatusLine(Model)
     };
 
     public string TrayText(string status)
     {
         // An empty queue can report Ready before warm-up has finished, or after it failed.
-        if (status == "Ready" && Model != ModelCheck.Ok)
-            status = Model != null ? "Speech model problem"
+        if (status == "Ready" && !CanDictate)
+            status = Model is not (null or ModelCheck.Ok) ? "Speech model problem"
                 : ModelLoadFailed ? "Model not ready, check log" : "Loading speech model…";
         return SettingsLogic.TrayStatus(status, ShortcutWorks, Enabled);
     }

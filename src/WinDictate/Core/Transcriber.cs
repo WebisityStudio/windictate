@@ -25,7 +25,7 @@ public sealed class Transcriber : ISpeechToText
     private ParakeetDecoder.Vocabulary? _vocab;
     private int _stateLayers = 2;
     private int _stateHidden = 640;
-    private int _loadedThreads;
+    private volatile int _loadedThreads;
 
     /// <summary>
     /// Creates a transcriber using the pinned model files in <paramref name="modelsPath"/>
@@ -49,7 +49,7 @@ public sealed class Transcriber : ISpeechToText
         }
     }
 
-    public bool IsReady => _preprocessor != null && _encoder != null && _decoderJoint != null && _vocab != null;
+    public bool IsReady => _loadedThreads > 0 && _preprocessor != null && _encoder != null && _decoderJoint != null && _vocab != null;
 
     /// <summary>
     /// The intra-op thread count currently loaded for the encoder session (0 before load).
@@ -76,8 +76,9 @@ public sealed class Transcriber : ISpeechToText
             status?.Report("Loading speech model…");
             int threads = ParakeetDecoder.ChooseThreadCount(_configuredThreads, Environment.ProcessorCount);
             await Task.Run(() => LoadSessions(threads), ct).ConfigureAwait(false);
-            _loadedThreads = threads;
             Logger.Info($"Loaded model {PilotModel.Name} ({PilotModel.Files.Count} files, encoder SHA-256 {PilotModel.ShortHash}…, {threads} threads, verified)");
+            // Publish readiness to the UI only after the verified-load log entry.
+            _loadedThreads = threads;
         }
         finally
         {

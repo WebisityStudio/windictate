@@ -110,6 +110,9 @@ Use invented text only. Follow the [manual test plan](pilot/docs/UAT-TEST-PLAN.m
 
 | Area | What to prove |
 |---|---|
+| Licence reader | Open both documents from About. Confirm the texts are complete, scrollable and read-only without Windows asking for an app. Close the reader and confirm About is still open. |
+| Startup log | On a clean launch, check for a single Ready entry after both verified model loading and keyboard hook installation. For M-1 and M-2, use only isolated test copies. Confirm exit code 3 and no Ready entry for that process. |
+| Long microphone names | Check the selected input and its tooltip against the full Windows name. Save and reopen Settings. Compare two inputs with the same first 31 characters if available. Verify the intended device using its live level meter, then test dictation after a reconnect. |
 | Recording | Capture a spoken phrase with a real microphone in a test editor. Pause while holding the shortcut. The microphone must stop. Release the keys and require a fresh shortcut to restart. Esc discards speech. Check hands-free taps either side of the configured threshold, with a 400 ms minimum. |
 | Clipboard notices | If a paste is uncertain, check the editor first. While a recovery notice waits behind another recording, copy unrelated text. End recording and confirm the indicator no longer suggests Ctrl+V. After expiry it should offer no tray action. |
 | Copy last dictation | Insert A. Fail delivery of B and then C. Check the tray copy preserves B and C together. Copy unrelated text and deliberately choose the tray action again. It should recover C alone. Check the previous plain text returns on cleanup. |

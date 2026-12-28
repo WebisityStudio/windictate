@@ -31,7 +31,8 @@ public partial class App : Application
     private Icon? _idleIcon;
     private Icon? _busyIcon;
     private ModelCheck? _modelProblem; // UI thread only
-    private bool _hookInstalled = true; // UI thread only
+    private bool _hookInstalled; // UI thread only
+    private bool _startupReadyLogged;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -157,6 +158,8 @@ public partial class App : Application
         try
         {
             _hook.Start();
+            _hookInstalled = true;
+            Logger.Info($"Keyboard hook installed. Hotkey = {_hotkeys.ActiveHotkeyText}");
         }
         catch (Exception ex)
         {
@@ -168,7 +171,6 @@ public partial class App : Application
         }
 
         SetupTray();
-        Logger.Info($"Ready. Hotkey = {_hotkeys.ActiveHotkeyText}, hook {(_hookInstalled ? "installed" : "NOT installed")}");
     }
 
     /// <summary>
@@ -401,6 +403,11 @@ public partial class App : Application
     {
         if (_tray == null || _hotkeys == null) return;
         var readiness = Readiness;
+        if (!_startupReadyLogged && readiness.CanDictate && !Dispatcher.HasShutdownStarted)
+        {
+            _startupReadyLogged = true;
+            Logger.Info($"Ready. Hotkey = {_hotkeys.ActiveHotkeyText}, hook installed");
+        }
         string status = readiness.TrayText(_lastStatus);
         var text = $"WinDictate - {status}";
         _tray.Text = text.Length > 63 ? text[..63] : text;
