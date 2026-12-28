@@ -1,0 +1,6 @@
+Initial --exit: ExitCode=0 ElapsedMs=351 Remaining=1
+Run 1: PID=14028 ReadyMs=762 ModelLoadedMs=4143 IdleWS=774.05MB PeakWS=810.84MB IdlePriv=714.93MB TCP=0 UDP=0
+  --exit after Run 1: ExitCode=0 ElapsedMs=290 Remaining=0
+Run 2: PID=22132 ReadyMs=733 ModelLoadedMs=3991 IdleWS=774.5MB PeakWS=811.31MB IdlePriv=715.43MB TCP=0 UDP=0
+  --exit after Run 2: ExitCode=0 ElapsedMs=298 Remaining=0
+Run 3: PID=4700 ReadyMs=704 ModelLoadedMs=4239 IdleWS=774.66MB PeakWS=811.44MB IdlePriv=715.59MB TCP=0 UDP=0

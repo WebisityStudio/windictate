@@ -1,0 +1,4 @@
+Timestamp: 2026-12-27T15:26:33.7687697+00:00
+Old install folder: <USERPROFILE>\AppData\Local\Programs\WinDictate Restricted Pilot | ProductVersion=0.3.3+cb909f138b7ef8f98bd233fe35b9f70eb406af0c | Files=261 | Receipt=False
+Old shortcut: <USERPROFILE>\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\WinDictate Restricted Pilot.lnk -> Target=<USERPROFILE>\AppData\Local\Programs\WinDictate Restricted Pilot\WinDictate.exe Args=
+Old userData (<USERPROFILE>\AppData\Local\WinDictate): settings.json (392 bytes, 2026-12-23T19:17:13.9280933+00:00); windictate.log (8867 bytes, 2026-12-27T14:27:09.3264447+00:00)

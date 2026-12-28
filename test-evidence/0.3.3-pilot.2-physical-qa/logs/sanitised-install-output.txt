@@ -1,0 +1,4 @@
+Checked 261 program files against SHA256SUMS.txt.
+Installed WinDictate Restricted Pilot 0.3.3+380646afc4460569a8d833f330e0972b6accff8f to <USERPROFILE>\AppData\Local\Programs\WinDictate Restricted Pilot
+Start Menu shortcut: <USERPROFILE>\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\WinDictate Restricted Pilot.lnk
+Not added: start-up entry, service, scheduled task. Start WinDictate from the Start Menu.

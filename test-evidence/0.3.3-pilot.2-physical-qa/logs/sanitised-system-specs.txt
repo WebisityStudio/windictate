@@ -1,0 +1,22 @@
+Physical PC Audit Specifications (Sanitised)
+Date: 2026-12-27 / 2026-12-28 UTC
+OS: Microsoft Windows 11 Home 26H2 (10.0.26300, Build 26300.10251, EditionID=Core, 64-bit)
+Hardware: Dell Inc. Inspiron 3881
+CPU: Intel(R) Core(TM) i5-10400 @ 2.90GHz (6 physical cores / 12 logical processors)
+CPU Intrinsics: AVX=True, AVX2=True, FMA=True
+RAM: 15.74 GB total (5.23 GB free at pre-install check)
+Disk C:: 21.21 GB free / 198.27 GB used
+VC++ Runtime (System32): vcruntime140.dll, vcruntime140_1.dll, msVcp140.dll present (v14.50.35719.0)
+Audio Capture (WinMM waveIn): [0] Microphone (AIRHUG 21) (2ch), [1] Microphone (Steam Streaming Mic (2ch)
+Audio Playback (PnP OK): Smart M50C (Intel(R) Display Audio), Speakers (Steam Streaming Speakers), Speakers (Steam Streaming Microphone)
+Keyboard Layouts (Preload): 00000409 (EN-US), 00000809 (EN-GB / UK with AltGr; active on taskbar)
+Windows Defender: AMServiceEnabled=True, RealTimeProtection=True, AMEngineVersion=1.1.26110.12, AntivirusSignatureVersion=1.467.195.0
+Defender Scan (ZIP): 0 threats (exit code 0)
+Defender Scan (Extracted Folder): 0 threats (exit code 0)
+Authenticode (WinDictate.exe): NotSigned
+Authenticode (Install-WinDictate.ps1): NotSigned
+Microphone Privacy (HKCU): Global=Allow, Desktop apps (NonPackaged)=Allow
+Clipboard History (HKCU): EnableClipboardHistory=1
+Target Apps Present: Notepad, Microsoft Word (Office16), Classic Outlook (Office16), New Outlook (MSIX 1.2026.1207.200), Microsoft Edge, Google Chrome
+Target Apps Missing: Microsoft Teams (not installed)
+Virtualization / Disposable VM: None installed (Windows 11 Home Core edition; no Windows Sandbox/Hyper-V/VirtualBox/VMware)
